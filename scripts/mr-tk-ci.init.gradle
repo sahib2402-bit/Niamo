@@ -1,0 +1,80 @@
+// Universal Mr TK GitHub Actions Init Script (Groovy DSL for maximum AGP 7/8/9 compatibility)
+// Invoked ONLY during CI builds via: ./gradlew --init-script scripts/mr-tk-ci.init.gradle ...
+// Uses androidComponents.finalizeDsl (AGP 7.0+ / 8.x / 9.x) with unique signingConfig names
+// (mrTkCiDebug / mrTkCiRelease) so it NEVER collides with project signingConfigs or runs too late.
+
+gradle.beforeProject { project ->
+    project.plugins.withId('com.android.application') {
+        def configureSigning = { androidExt ->
+            if (androidExt == null) return
+
+            def mode = System.getenv('MR_TK_SIGNING_MODE') ?: 'auto'
+            def debugKsPath = System.getenv('MR_TK_DEBUG_KEYSTORE_PATH')
+            def debugKsPass = System.getenv('MR_TK_DEBUG_KEYSTORE_PASSWORD') ?: 'android'
+            def debugKsAlias = System.getenv('MR_TK_DEBUG_KEY_ALIAS') ?: 'androiddebugkey'
+            def debugKeyPass = System.getenv('MR_TK_DEBUG_KEY_PASSWORD') ?: 'android'
+
+            def relKsPath = System.getenv('MR_TK_RELEASE_KEYSTORE_PATH')
+            def relKsPass = System.getenv('MR_TK_RELEASE_STORE_PASSWORD')
+            def relKsAlias = System.getenv('MR_TK_RELEASE_KEY_ALIAS')
+            def relKeyPass = System.getenv('MR_TK_RELEASE_KEY_PASSWORD')
+
+            project.logger.lifecycle("[Mr TK CI] Module '${project.path}' | signingMode=${mode}")
+
+            // 1. Configure Debug CI signing with unique name (works even when debug.keystore is gitignored)
+            def dbgBt = androidExt.buildTypes.findByName('debug')
+            if (dbgBt != null && debugKsPath != null && new File(debugKsPath).exists()) {
+                def dbgCfg = androidExt.signingConfigs.maybeCreate('mrTkCiDebug')
+                dbgCfg.storeFile = new File(debugKsPath)
+                dbgCfg.storePassword = debugKsPass
+                dbgCfg.keyAlias = debugKsAlias
+                dbgCfg.keyPassword = debugKeyPass
+                dbgCfg.enableV1Signing = true
+                dbgCfg.enableV2Signing = true
+                try { dbgCfg.enableV3Signing = true } catch (Throwable ignored) {}
+                dbgBt.signingConfig = dbgCfg
+                project.logger.lifecycle("[Mr TK CI] Debug buildType configured with 'mrTkCiDebug' (V1/V2/V3 enabled) for ${project.path}")
+            }
+
+            // 2. Configure Release CI signing (auto temp CN=Mr TK, personal Secrets, or unsigned)
+            def relBt = androidExt.buildTypes.findByName('release')
+            if (relBt != null) {
+                if (mode == 'unsigned') {
+                    relBt.signingConfig = null
+                    project.logger.lifecycle("[Mr TK CI] Release buildType configured as UNSIGNED for ${project.path}")
+                } else if ((mode == 'auto' || mode == 'personal') &&
+                    relKsPath != null && new File(relKsPath).exists() &&
+                    relKsPass != null && !relKsPass.isEmpty() &&
+                    relKsAlias != null && !relKsAlias.isEmpty()) {
+                    def ciRelease = androidExt.signingConfigs.maybeCreate('mrTkCiRelease')
+                    ciRelease.storeFile = new File(relKsPath)
+                    ciRelease.storePassword = relKsPass
+                    ciRelease.keyAlias = relKsAlias
+                    ciRelease.keyPassword = (relKeyPass != null && !relKeyPass.isEmpty()) ? relKeyPass : relKsPass
+                    ciRelease.enableV1Signing = true
+                    ciRelease.enableV2Signing = true
+                    try {
+                        ciRelease.enableV3Signing = true
+                    } catch (Throwable ignored) {
+                        project.logger.lifecycle("[Mr TK CI] V3 signing DSL property not supported by this AGP version; apksigner will verify.")
+                    }
+                    relBt.signingConfig = ciRelease
+                    project.logger.lifecycle("[Mr TK CI] Release buildType configured with 'mrTkCiRelease' (alias='${relKsAlias}', V1/V2/V3 enabled) for ${project.path}")
+                } else {
+                    project.logger.warn("[Mr TK CI] No CI release keystore found; keeping project default release signingConfig.")
+                }
+            }
+        }
+
+        def androidComponents = project.extensions.findByName('androidComponents')
+        if (androidComponents != null && androidComponents.metaClass.respondsTo(androidComponents, 'finalizeDsl', Closure)) {
+            androidComponents.finalizeDsl { dsl ->
+                configureSigning(dsl)
+            }
+        } else {
+            project.afterEvaluate {
+                configureSigning(project.extensions.findByName('android'))
+            }
+        }
+    }
+}

@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">N Manager</string>
+    <string name="developer_attribution">N Manager — Developed by Niamo</string>
+    <string name="file_provider_authority">com.niamo.nmanager.fileprovider</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_move">Move</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_share">Share</string>
+    <string name="action_properties">Properties</string>
+    <string name="action_compare">Compare</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_save">Save</string>
+    <string name="action_extract">Extract</string>
+    <string name="action_compress">Compress</string>
+    <string name="action_open_with">Open With</string>
+</resources>

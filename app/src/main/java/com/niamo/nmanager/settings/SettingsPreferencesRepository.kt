@@ -1,0 +1,321 @@
+package com.niamo.nmanager.settings
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "nmanager_settings")
+
+enum class AppThemeMode(val label: String) {
+    NAVY_CYAN("Navy & Cyan"),
+    DARK("Premium Dark"),
+    AMOLED("AMOLED Black"),
+    LIGHT("Clean Light")
+}
+
+enum class AccentPreset(val label: String, val primaryHex: Long, val secondaryHex: Long) {
+    CYAN("Electric Cyan", 0xFF00E5FF, 0xFF38BDF8),
+    EMERALD("Matrix Mint", 0xFF10B981, 0xFF34D399),
+    AMBER("Terminal Amber", 0xFFF59E0B, 0xFFFBBF24),
+    VIOLET("Indigo Pulse", 0xFF818CF8, 0xFFA78BFA),
+    CORAL("Crimson Alert", 0xFFF43F5E, 0xFFFB7185)
+}
+
+enum class SortField(val label: String) {
+    NAME("Name"),
+    SIZE("Size"),
+    DATE("Modified Date"),
+    TYPE("Extension")
+}
+
+enum class ListDensity(val label: String) {
+    COMPACT("Compact"),
+    STANDARD("Standard"),
+    COMFORTABLE("Comfortable")
+}
+
+enum class IconStyle(val label: String) {
+    DUOTONE_FILLED("Duotone Filled"),
+    OUTLINED_TECH("Outlined Tech"),
+    MINIMAL_MONO("Minimal Mono")
+}
+
+enum class SplashAnimationStyle(val label: String) {
+    FADE("Fade In"),
+    SCALE("Zoom Scale"),
+    SLIDE_UP("Slide Up"),
+    PULSE("Pulse Glow"),
+    SPIN_IN("Rotate Scale")
+}
+
+data class NManagerSettings(
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val selectedThemeId: String = ThemeCatalog.DEFAULT_THEME_ID,
+    val accentPreset: AccentPreset = AccentPreset.CYAN,
+    val customAccentHex: Long? = null,
+    val customThemes: List<CustomColorTheme> = emptyList(),
+    val recentColors: List<Long> = listOf(0xFF4BA3FF, 0xFF00E5FF, 0xFF10B981, 0xFFF59E0B, 0xFFF43F5E, 0xFFA78BFA),
+    val favoriteColors: List<Long> = listOf(0xFF4BA3FF, 0xFF00E5FF, 0xFFF5C451),
+    val selectedLogoId: String = LauncherIconCatalog.DEFAULT_ID,
+    val splashEnabled: Boolean = true,
+    val splashAnimation: SplashAnimationStyle = SplashAnimationStyle.SCALE,
+    val splashUseLogoBackground: Boolean = true,
+    val splashBackgroundHex: Long = 0xFF181818,
+    val splashLogoSizeDp: Int = 112,
+    val splashDurationMs: Int = 1100,
+    val iconStyle: IconStyle = IconStyle.DUOTONE_FILLED,
+    val colorfulFolderIcons: Boolean = true,
+    val dualPaneEnabled: Boolean = true,
+    val gridViewEnabled: Boolean = false,
+    val gridColumns: Int = 4,
+    val listDensity: ListDensity = ListDensity.COMPACT,
+    val defaultSortField: SortField = SortField.NAME,
+    val sortAscending: Boolean = true,
+    val foldersFirst: Boolean = true,
+    val showHiddenFiles: Boolean = false,
+    val showFolderItemCounts: Boolean = true,
+    val editorFontSizeSp: Int = 13,
+    val editorWordWrap: Boolean = false,
+    val editorSyntaxHighlighting: Boolean = true,
+    val editorAutoSave: Boolean = false,
+    val defaultEncoding: String = "UTF-8",
+    val editorThemeName: String = "Midnight Cyan",
+    val defaultArchiveCompressionLevel: Int = 5,
+    val confirmBeforeDelete: Boolean = true,
+    val moveDeletedToTrash: Boolean = true,
+    val confirmBeforeOverwrite: Boolean = true,
+    val rootSupportEnabled: Boolean = false,
+    val defaultStorageMode: String = "Internal Storage",
+    val languageCode: String = "en",
+    val appLockEnabled: Boolean = false,
+    val appLockPinHash: String = "",
+    val hideInRecents: Boolean = false
+)
+
+class SettingsPreferencesRepository(private val context: Context) {
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_ID = stringPreferencesKey("selected_theme_id")
+        val ACCENT_PRESET = stringPreferencesKey("accent_preset")
+        val CUSTOM_ACCENT = longPreferencesKey("custom_accent_hex")
+        val CUSTOM_THEMES_JSON = stringPreferencesKey("custom_themes_json")
+        val RECENT_COLORS = stringPreferencesKey("recent_colors_csv")
+        val FAVORITE_COLORS = stringPreferencesKey("favorite_colors_csv")
+        val LOGO_ID = stringPreferencesKey("selected_logo_id")
+        val SPLASH_ENABLED = booleanPreferencesKey("splash_enabled")
+        val SPLASH_ANIM = stringPreferencesKey("splash_animation")
+        val SPLASH_USE_LOGO_BG = booleanPreferencesKey("splash_use_logo_bg")
+        val SPLASH_BG_HEX = longPreferencesKey("splash_bg_hex")
+        val SPLASH_SIZE_DP = intPreferencesKey("splash_logo_size_dp")
+        val SPLASH_DURATION_MS = intPreferencesKey("splash_duration_ms")
+        val ICON_STYLE = stringPreferencesKey("icon_style")
+        val COLORFUL_FOLDERS = booleanPreferencesKey("colorful_folders")
+        val DUAL_PANE = booleanPreferencesKey("dual_pane")
+        val GRID_VIEW = booleanPreferencesKey("grid_view")
+        val GRID_COLUMNS = intPreferencesKey("grid_columns")
+        val LIST_DENSITY = stringPreferencesKey("list_density")
+        val SORT_FIELD = stringPreferencesKey("sort_field")
+        val SORT_ASC = booleanPreferencesKey("sort_asc")
+        val FOLDERS_FIRST = booleanPreferencesKey("folders_first")
+        val SHOW_HIDDEN = booleanPreferencesKey("show_hidden")
+        val SHOW_FOLDER_COUNTS = booleanPreferencesKey("show_folder_counts")
+        val EDITOR_FONT_SIZE = intPreferencesKey("editor_font_size")
+        val EDITOR_WORD_WRAP = booleanPreferencesKey("editor_word_wrap")
+        val EDITOR_SYNTAX = booleanPreferencesKey("editor_syntax_highlighting")
+        val EDITOR_AUTO_SAVE = booleanPreferencesKey("editor_auto_save")
+        val DEFAULT_ENCODING = stringPreferencesKey("default_encoding")
+        val EDITOR_THEME = stringPreferencesKey("editor_theme")
+        val ARCHIVE_LEVEL = intPreferencesKey("archive_level")
+        val CONFIRM_DELETE = booleanPreferencesKey("confirm_delete")
+        val MOVE_TO_TRASH = booleanPreferencesKey("move_to_trash")
+        val CONFIRM_OVERWRITE = booleanPreferencesKey("confirm_overwrite")
+        val ROOT_ENABLED = booleanPreferencesKey("root_enabled")
+        val STORAGE_MODE = stringPreferencesKey("storage_mode")
+        val LANGUAGE_CODE = stringPreferencesKey("language_code")
+        val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+        val HIDE_IN_RECENTS = booleanPreferencesKey("hide_in_recents")
+    }
+
+    private fun decodeFrom(prefs: Preferences): NManagerSettings {
+        val default = NManagerSettings()
+        return NManagerSettings(
+            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() } ?: default.themeMode,
+            selectedThemeId = prefs[Keys.THEME_ID] ?: default.selectedThemeId,
+            accentPreset = prefs[Keys.ACCENT_PRESET]?.let { runCatching { AccentPreset.valueOf(it) }.getOrNull() } ?: default.accentPreset,
+            customAccentHex = prefs[Keys.CUSTOM_ACCENT]?.takeIf { it != 0L },
+            customThemes = decodeCustomThemes(prefs[Keys.CUSTOM_THEMES_JSON]),
+            recentColors = decodeColorList(prefs[Keys.RECENT_COLORS], default.recentColors),
+            favoriteColors = decodeColorList(prefs[Keys.FAVORITE_COLORS], default.favoriteColors),
+            selectedLogoId = prefs[Keys.LOGO_ID] ?: default.selectedLogoId,
+            splashEnabled = prefs[Keys.SPLASH_ENABLED] ?: default.splashEnabled,
+            splashAnimation = prefs[Keys.SPLASH_ANIM]?.let { runCatching { SplashAnimationStyle.valueOf(it) }.getOrNull() } ?: default.splashAnimation,
+            splashUseLogoBackground = prefs[Keys.SPLASH_USE_LOGO_BG] ?: default.splashUseLogoBackground,
+            splashBackgroundHex = prefs[Keys.SPLASH_BG_HEX] ?: default.splashBackgroundHex,
+            splashLogoSizeDp = (prefs[Keys.SPLASH_SIZE_DP] ?: default.splashLogoSizeDp).coerceIn(64, 220),
+            splashDurationMs = (prefs[Keys.SPLASH_DURATION_MS] ?: default.splashDurationMs).coerceIn(400, 3500),
+            iconStyle = prefs[Keys.ICON_STYLE]?.let { runCatching { IconStyle.valueOf(it) }.getOrNull() } ?: default.iconStyle,
+            colorfulFolderIcons = prefs[Keys.COLORFUL_FOLDERS] ?: default.colorfulFolderIcons,
+            dualPaneEnabled = prefs[Keys.DUAL_PANE] ?: default.dualPaneEnabled,
+            gridViewEnabled = prefs[Keys.GRID_VIEW] ?: default.gridViewEnabled,
+            gridColumns = (prefs[Keys.GRID_COLUMNS] ?: default.gridColumns).coerceIn(2, 6),
+            listDensity = prefs[Keys.LIST_DENSITY]?.let { runCatching { ListDensity.valueOf(it) }.getOrNull() } ?: default.listDensity,
+            defaultSortField = prefs[Keys.SORT_FIELD]?.let { runCatching { SortField.valueOf(it) }.getOrNull() } ?: default.defaultSortField,
+            sortAscending = prefs[Keys.SORT_ASC] ?: default.sortAscending,
+            foldersFirst = prefs[Keys.FOLDERS_FIRST] ?: default.foldersFirst,
+            showHiddenFiles = prefs[Keys.SHOW_HIDDEN] ?: default.showHiddenFiles,
+            showFolderItemCounts = prefs[Keys.SHOW_FOLDER_COUNTS] ?: default.showFolderItemCounts,
+            editorFontSizeSp = (prefs[Keys.EDITOR_FONT_SIZE] ?: default.editorFontSizeSp).coerceIn(9, 24),
+            editorWordWrap = prefs[Keys.EDITOR_WORD_WRAP] ?: default.editorWordWrap,
+            editorSyntaxHighlighting = prefs[Keys.EDITOR_SYNTAX] ?: default.editorSyntaxHighlighting,
+            editorAutoSave = prefs[Keys.EDITOR_AUTO_SAVE] ?: default.editorAutoSave,
+            defaultEncoding = prefs[Keys.DEFAULT_ENCODING] ?: default.defaultEncoding,
+            editorThemeName = prefs[Keys.EDITOR_THEME] ?: default.editorThemeName,
+            defaultArchiveCompressionLevel = (prefs[Keys.ARCHIVE_LEVEL] ?: default.defaultArchiveCompressionLevel).coerceIn(1, 9),
+            confirmBeforeDelete = prefs[Keys.CONFIRM_DELETE] ?: default.confirmBeforeDelete,
+            moveDeletedToTrash = prefs[Keys.MOVE_TO_TRASH] ?: default.moveDeletedToTrash,
+            confirmBeforeOverwrite = prefs[Keys.CONFIRM_OVERWRITE] ?: default.confirmBeforeOverwrite,
+            rootSupportEnabled = prefs[Keys.ROOT_ENABLED] ?: default.rootSupportEnabled,
+            defaultStorageMode = prefs[Keys.STORAGE_MODE] ?: default.defaultStorageMode,
+            languageCode = prefs[Keys.LANGUAGE_CODE] ?: default.languageCode,
+            appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: default.appLockEnabled,
+            appLockPinHash = prefs[Keys.APP_LOCK_PIN_HASH] ?: default.appLockPinHash,
+            hideInRecents = prefs[Keys.HIDE_IN_RECENTS] ?: default.hideInRecents
+        )
+    }
+
+    val settingsFlow: Flow<NManagerSettings> = context.settingsDataStore.data.map { decodeFrom(it) }
+
+    suspend fun update(transform: (NManagerSettings) -> NManagerSettings) {
+        context.settingsDataStore.edit { prefs ->
+            val next = transform(decodeFrom(prefs))
+            prefs[Keys.THEME_MODE] = next.themeMode.name
+            prefs[Keys.THEME_ID] = next.selectedThemeId
+            prefs[Keys.ACCENT_PRESET] = next.accentPreset.name
+            if (next.customAccentHex != null) prefs[Keys.CUSTOM_ACCENT] = next.customAccentHex else prefs.remove(Keys.CUSTOM_ACCENT)
+            prefs[Keys.CUSTOM_THEMES_JSON] = encodeCustomThemes(next.customThemes)
+            prefs[Keys.RECENT_COLORS] = next.recentColors.take(16).joinToString(",") { it.toString(16) }
+            prefs[Keys.FAVORITE_COLORS] = next.favoriteColors.take(24).joinToString(",") { it.toString(16) }
+            prefs[Keys.LOGO_ID] = next.selectedLogoId
+            prefs[Keys.SPLASH_ENABLED] = next.splashEnabled
+            prefs[Keys.SPLASH_ANIM] = next.splashAnimation.name
+            prefs[Keys.SPLASH_USE_LOGO_BG] = next.splashUseLogoBackground
+            prefs[Keys.SPLASH_BG_HEX] = next.splashBackgroundHex
+            prefs[Keys.SPLASH_SIZE_DP] = next.splashLogoSizeDp
+            prefs[Keys.SPLASH_DURATION_MS] = next.splashDurationMs
+            prefs[Keys.ICON_STYLE] = next.iconStyle.name
+            prefs[Keys.COLORFUL_FOLDERS] = next.colorfulFolderIcons
+            prefs[Keys.DUAL_PANE] = next.dualPaneEnabled
+            prefs[Keys.GRID_VIEW] = next.gridViewEnabled
+            prefs[Keys.GRID_COLUMNS] = next.gridColumns
+            prefs[Keys.LIST_DENSITY] = next.listDensity.name
+            prefs[Keys.SORT_FIELD] = next.defaultSortField.name
+            prefs[Keys.SORT_ASC] = next.sortAscending
+            prefs[Keys.FOLDERS_FIRST] = next.foldersFirst
+            prefs[Keys.SHOW_HIDDEN] = next.showHiddenFiles
+            prefs[Keys.SHOW_FOLDER_COUNTS] = next.showFolderItemCounts
+            prefs[Keys.EDITOR_FONT_SIZE] = next.editorFontSizeSp
+            prefs[Keys.EDITOR_WORD_WRAP] = next.editorWordWrap
+            prefs[Keys.EDITOR_SYNTAX] = next.editorSyntaxHighlighting
+            prefs[Keys.EDITOR_AUTO_SAVE] = next.editorAutoSave
+            prefs[Keys.DEFAULT_ENCODING] = next.defaultEncoding
+            prefs[Keys.EDITOR_THEME] = next.editorThemeName
+            prefs[Keys.ARCHIVE_LEVEL] = next.defaultArchiveCompressionLevel
+            prefs[Keys.CONFIRM_DELETE] = next.confirmBeforeDelete
+            prefs[Keys.MOVE_TO_TRASH] = next.moveDeletedToTrash
+            prefs[Keys.CONFIRM_OVERWRITE] = next.confirmBeforeOverwrite
+            prefs[Keys.ROOT_ENABLED] = next.rootSupportEnabled
+            prefs[Keys.STORAGE_MODE] = next.defaultStorageMode
+            prefs[Keys.LANGUAGE_CODE] = next.languageCode
+            prefs[Keys.APP_LOCK_ENABLED] = next.appLockEnabled
+            prefs[Keys.APP_LOCK_PIN_HASH] = next.appLockPinHash
+            prefs[Keys.HIDE_IN_RECENTS] = next.hideInRecents
+        }
+    }
+
+    suspend fun exportSettingsJson(current: NManagerSettings): String {
+        val obj = JSONObject().apply {
+            put("app", "N Manager")
+            put("selectedThemeId", current.selectedThemeId)
+            put("selectedLogoId", current.selectedLogoId)
+            put("splashEnabled", current.splashEnabled)
+            put("splashAnimation", current.splashAnimation.name)
+            put("splashLogoSizeDp", current.splashLogoSizeDp)
+            put("splashDurationMs", current.splashDurationMs)
+            put("dualPaneEnabled", current.dualPaneEnabled)
+            put("showHiddenFiles", current.showHiddenFiles)
+            put("editorFontSizeSp", current.editorFontSizeSp)
+            put("editorWordWrap", current.editorWordWrap)
+            put("editorSyntaxHighlighting", current.editorSyntaxHighlighting)
+            put("editorAutoSave", current.editorAutoSave)
+            put("defaultEncoding", current.defaultEncoding)
+            put("confirmBeforeDelete", current.confirmBeforeDelete)
+            put("moveDeletedToTrash", current.moveDeletedToTrash)
+            put("confirmBeforeOverwrite", current.confirmBeforeOverwrite)
+            put("customThemes", JSONArray(encodeCustomThemes(current.customThemes)))
+        }
+        return obj.toString(2)
+    }
+
+    private fun decodeColorList(csv: String?, fallback: List<Long>): List<Long> {
+        if (csv.isNullOrBlank()) return fallback
+        return csv.split(',').mapNotNull { it.trim().toULongOrNull(16)?.toLong() }.ifEmpty { fallback }
+    }
+
+    private fun encodeCustomThemes(list: List<CustomColorTheme>): String {
+        val arr = JSONArray()
+        list.forEach { t ->
+            arr.put(JSONObject().apply {
+                put("id", t.id)
+                put("name", t.name)
+                put("isDark", t.isDark)
+                put("bg", t.backgroundHex)
+                put("accent", t.accentHex)
+                put("text", t.textHex)
+                put("toolbar", t.toolbarHex)
+                put("dialog", t.dialogHex)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun decodeCustomThemes(json: String?): List<CustomColorTheme> {
+        if (json.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(json)
+            (0 until arr.length()).mapNotNull { idx ->
+                val o = arr.optJSONObject(idx) ?: return@mapNotNull null
+                CustomColorTheme(
+                    id = o.optString("id"),
+                    name = o.optString("name", "Custom"),
+                    isDark = o.optBoolean("isDark", true),
+                    backgroundHex = o.optLong("bg", 0xFF181818),
+                    accentHex = o.optLong("accent", 0xFF4BA3FF),
+                    textHex = o.optLong("text", 0xFFE6E6E6),
+                    toolbarHex = o.optLong("toolbar", 0xFF212121),
+                    dialogHex = o.optLong("dialog", 0xFF2B2B2B)
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    companion object {
+        fun hashPin(pin: String): String {
+            val salted = "nmanager_pin_v1::$pin"
+            return MessageDigest.getInstance("SHA-256")
+                .digest(salted.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+        }
+    }
+}

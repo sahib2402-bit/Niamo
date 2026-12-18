@@ -1,0 +1,49 @@
+# IDE & OS
+*.iml
+.gradle/
+.kotlin/
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+Thumbs.db
+
+# Build Outputs & Local Config
+/build/
+app/build/
+*/build/
+.build-outputs/
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+/local.properties
+.android-preview/
+
+# Secrets, Environment & Signing Keys (NEVER commit private keys or passwords)
+.env
+.env.local
+keystore.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pk8
+*.pem
+*.key
+debug.keystore
+debug.keystore.base64
+my-upload-key.jks
+ci-signing/
+google-services.json
+
+# Generated Artifacts & Export Archives
+*.apk
+*.aab
+*.apks
+*.idsig
+*_github_ready.zip

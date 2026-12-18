@@ -1,0 +1,6 @@
+{
+  "name": "N Manager",
+  "description": "Native Android dual-pane file manager, archive manager, code/hex editor, SQLite inspector, and authorized APK toolkit by Niamo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

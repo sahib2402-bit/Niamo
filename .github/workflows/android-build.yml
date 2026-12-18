@@ -1,0 +1,181 @@
+name: Android Auto Build (Mr TK)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      build_variant:
+        description: "Build variant to generate"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - debug
+          - release
+      signing_mode:
+        description: "Release signing mode (auto = temporary CN=Mr TK key)"
+        required: true
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - personal
+          - unsigned
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    name: Build & Verify APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Make scripts executable
+        run: |
+          chmod +x gradlew scripts/ci-prepare-signing.sh scripts/ci-verify-apk.sh scripts/ci-detect-project.py
+
+      - name: Detect Android Project & Modules
+        id: detect
+        run: python3 scripts/ci-detect-project.py .
+
+      - name: Set up JDK ${{ steps.detect.outputs.recommended_jdk }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ steps.detect.outputs.recommended_jdk }}
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Required Android SDK Platform & Build-Tools
+        run: |
+          SDK_API="${{ steps.detect.outputs.compile_sdk }}"
+          if [[ "${SDK_API}" =~ ^[0-9]+$ ]]; then
+            yes | sdkmanager --licenses >/dev/null || true
+            sdkmanager "platform-tools" "platforms;android-${SDK_API}" "build-tools;36.0.0" || true
+          fi
+
+      - name: Set up Gradle & Cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
+
+      - name: Prepare Temporary or Personal Signing Keystores
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          MODE="${{ github.event.inputs.signing_mode || 'auto' }}"
+          bash scripts/ci-prepare-signing.sh "${MODE}"
+
+      - name: Build Debug APKs
+        if: ${{ (github.event.inputs.build_variant || 'both') == 'both' || github.event.inputs.build_variant == 'debug' }}
+        run: |
+          TASKS=""
+          for MOD in $(python3 -c 'import json,sys; print(" ".join(json.loads(sys.argv[1])))' '${{ steps.detect.outputs.modules_json }}'); do
+            TASKS="${TASKS} ${MOD}:assembleDebug"
+          done
+          echo "[Mr TK CI] Running:${TASKS}"
+          ./gradlew --no-daemon --stacktrace --init-script scripts/mr-tk-ci.init.gradle ${TASKS}
+
+      - name: Build Release APKs
+        if: ${{ (github.event.inputs.build_variant || 'both') == 'both' || github.event.inputs.build_variant == 'release' }}
+        run: |
+          TASKS=""
+          for MOD in $(python3 -c 'import json,sys; print(" ".join(json.loads(sys.argv[1])))' '${{ steps.detect.outputs.modules_json }}'); do
+            TASKS="${TASKS} ${MOD}:assembleRelease"
+          done
+          echo "[Mr TK CI] Running:${TASKS}"
+          ./gradlew --no-daemon --stacktrace --init-script scripts/mr-tk-ci.init.gradle ${TASKS}
+
+      - name: Collect & Verify Generated APKs
+        id: collect
+        run: |
+          rm -rf build-artifacts && mkdir -p build-artifacts/debug build-artifacts/release
+          DEBUG_COUNT=0
+          RELEASE_COUNT=0
+          SIGN_MODE="${MR_TK_SIGNING_MODE:-auto}"
+
+          while IFS= read -r -d '' APK; do
+            case "${APK}" in
+              */outputs/apk/*debug*/*.apk)
+                cp "${APK}" build-artifacts/debug/
+                bash scripts/ci-verify-apk.sh "${APK}"
+                DEBUG_COUNT=$((DEBUG_COUNT + 1))
+                ;;
+              */outputs/apk/*release*/*.apk)
+                cp "${APK}" build-artifacts/release/
+                if [[ "${SIGN_MODE}" != "unsigned" ]]; then
+                  bash scripts/ci-verify-apk.sh "${APK}"
+                else
+                  echo "[Mr TK CI] Collected UNSIGNED release APK: $(basename "${APK}")"
+                fi
+                RELEASE_COUNT=$((RELEASE_COUNT + 1))
+                ;;
+            esac
+          done < <(find . -path "*/build/outputs/apk/*.apk" -type f -print0)
+
+          echo "debug_count=${DEBUG_COUNT}" >> "${GITHUB_OUTPUT}"
+          echo "release_count=${RELEASE_COUNT}" >> "${GITHUB_OUTPUT}"
+          echo "[Mr TK CI] Summary -> Debug APKs: ${DEBUG_COUNT}, Release APKs: ${RELEASE_COUNT}"
+
+          if [[ "${DEBUG_COUNT}" -eq 0 && "${RELEASE_COUNT}" -eq 0 ]]; then
+            echo "ERROR: No APK files were generated!" >&2
+            exit 1
+          fi
+
+      - name: Upload Debug APK Artifact
+        if: ${{ steps.collect.outputs.debug_count != '0' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: N-Manager-debug-v${{ steps.detect.outputs.version_name }}-b${{ steps.detect.outputs.version_code }}
+          path: build-artifacts/debug/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Release APK Artifact
+        if: ${{ steps.collect.outputs.release_count != '0' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: N-Manager-release-${{ env.MR_TK_SIGNING_MODE }}-v${{ steps.detect.outputs.version_name }}-b${{ steps.detect.outputs.version_code }}
+          path: build-artifacts/release/*.apk
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Write Build Summary
+        if: always()
+        run: |
+          {
+            echo "## Mr TK Android Auto-Build Summary"
+            echo ""
+            echo "- **Application ID:** \`${{ steps.detect.outputs.app_id }}\`"
+            echo "- **Version:** \`${{ steps.detect.outputs.version_name }}\` (code \`${{ steps.detect.outputs.version_code }}\`)"
+            echo "- **Detected Modules:** \`${{ steps.detect.outputs.modules_json }}\`"
+            echo "- **Toolchain:** JDK \`${{ steps.detect.outputs.recommended_jdk }}\` • Gradle \`${{ steps.detect.outputs.gradle_version }}\` • AGP \`${{ steps.detect.outputs.agp_version }}\` • Kotlin \`${{ steps.detect.outputs.kotlin_version }}\`"
+            echo "- **Signing Mode:** \`${MR_TK_SIGNING_MODE:-unknown}\`"
+            echo "- **Debug APKs:** \`${{ steps.collect.outputs.debug_count || 0 }}\`"
+            echo "- **Release APKs:** \`${{ steps.collect.outputs.release_count || 0 }}\`"
+            if [[ "${MR_TK_SIGNING_MODE:-auto}" == "auto" ]]; then
+              echo ""
+              echo "> **Note:** Release APKs were signed with an ephemeral temporary CI key (\`CN=Mr TK\`, alias \`mr-tk-auto-build\`). Re-sign with your permanent personal release key before distribution."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Cleanup Ephemeral Keystores
+        if: always()
+        run: rm -rf "${PWD}/ci-signing"
