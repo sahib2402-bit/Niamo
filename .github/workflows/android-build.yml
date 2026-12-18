@@ -57,16 +57,65 @@ jobs:
           distribution: temurin
           java-version: ${{ steps.detect.outputs.recommended_jdk }}
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Required Android SDK Platform & Build-Tools
+      - name: Configure Preinstalled Android SDK & Install Packages
         run: |
-          SDK_API="${{ steps.detect.outputs.compile_sdk }}"
-          if [[ "${SDK_API}" =~ ^[0-9]+$ ]]; then
-            yes | sdkmanager --licenses >/dev/null || true
-            sdkmanager "platform-tools" "platforms;android-${SDK_API}" "build-tools;36.0.0" || true
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [[ ! -d "${SDK_ROOT}" ]]; then
+            echo "ERROR: Android SDK not found at ${SDK_ROOT}" >&2
+            exit 1
           fi
+
+          SDKMANAGER=""
+          for CAND in \
+            "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" \
+            "$(command -v sdkmanager || true)"; do
+            if [[ -n "${CAND}" && -x "${CAND}" ]]; then
+              SDKMANAGER="${CAND}"
+              break
+            fi
+          done
+          if [[ -z "${SDKMANAGER}" ]]; then
+            echo "ERROR: sdkmanager not found in ${SDK_ROOT}" >&2
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
+          echo "${SDK_ROOT}/platform-tools" >> "${GITHUB_PATH}"
+
+          echo "[Mr TK CI] Using Android SDK: ${SDK_ROOT}"
+          echo "[Mr TK CI] Using sdkmanager: ${SDKMANAGER}"
+          "${SDKMANAGER}" --version || true
+
+          # Accept all licenses safely (disable pipefail so `yes` SIGPIPE cannot fail the step)
+          bash -c "set +o pipefail; yes | \"${SDKMANAGER}\" --licenses >/dev/null 2>&1 || true"
+
+          SDK_API="${{ steps.detect.outputs.compile_sdk }}"
+          PACKAGES=("platform-tools")
+          if [[ "${SDK_API}" =~ ^[0-9]+$ ]]; then
+            PACKAGES+=("platforms;android-${SDK_API}")
+            echo "[Mr TK CI] Checking matching SDK packages for API ${SDK_API}..."
+            AVAILABLE_LIST="$("${SDKMANAGER}" --list 2>/dev/null || true)"
+            if echo "${AVAILABLE_LIST}" | grep -q "platforms;android-${SDK_API}\.0"; then
+              PACKAGES+=("platforms;android-${SDK_API}.0")
+            fi
+            if echo "${AVAILABLE_LIST}" | grep -q "build-tools;${SDK_API}\.0\.0"; then
+              PACKAGES+=("build-tools;${SDK_API}.0.0")
+            fi
+          fi
+          PACKAGES+=("build-tools;36.0.0")
+
+          echo "[Mr TK CI] Installing packages: ${PACKAGES[*]}"
+          "${SDKMANAGER}" "${PACKAGES[@]}" || {
+            echo "[Mr TK CI] WARN: Some optional SDK packages were unavailable; Gradle will auto-download exact required revisions if licensed."
+          }
+
+          echo "[Mr TK CI] Installed platforms:"
+          ls -1 "${SDK_ROOT}/platforms" 2>/dev/null || true
+          echo "[Mr TK CI] Installed build-tools:"
+          ls -1 "${SDK_ROOT}/build-tools" 2>/dev/null || true
+
 
       - name: Set up Gradle & Cache
         uses: gradle/actions/setup-gradle@v4
@@ -140,7 +189,7 @@ jobs:
           fi
 
       - name: Upload Debug APK Artifact
-        if: ${{ steps.collect.outputs.debug_count != '0' }}
+        if: ${{ success() && steps.collect.outputs.debug_count != '' && steps.collect.outputs.debug_count != '0' }}
         uses: actions/upload-artifact@v4
         with:
           name: N-Manager-debug-v${{ steps.detect.outputs.version_name }}-b${{ steps.detect.outputs.version_code }}
@@ -149,7 +198,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Release APK Artifact
-        if: ${{ steps.collect.outputs.release_count != '0' }}
+        if: ${{ success() && steps.collect.outputs.release_count != '' && steps.collect.outputs.release_count != '0' }}
         uses: actions/upload-artifact@v4
         with:
           name: N-Manager-release-${{ env.MR_TK_SIGNING_MODE }}-v${{ steps.detect.outputs.version_name }}-b${{ steps.detect.outputs.version_code }}
@@ -167,10 +216,10 @@ jobs:
             echo "- **Version:** \`${{ steps.detect.outputs.version_name }}\` (code \`${{ steps.detect.outputs.version_code }}\`)"
             echo "- **Detected Modules:** \`${{ steps.detect.outputs.modules_json }}\`"
             echo "- **Toolchain:** JDK \`${{ steps.detect.outputs.recommended_jdk }}\` • Gradle \`${{ steps.detect.outputs.gradle_version }}\` • AGP \`${{ steps.detect.outputs.agp_version }}\` • Kotlin \`${{ steps.detect.outputs.kotlin_version }}\`"
-            echo "- **Signing Mode:** \`${MR_TK_SIGNING_MODE:-unknown}\`"
+            echo "- **Signing Mode:** \`${MR_TK_SIGNING_MODE:-not reached}\`"
             echo "- **Debug APKs:** \`${{ steps.collect.outputs.debug_count || 0 }}\`"
             echo "- **Release APKs:** \`${{ steps.collect.outputs.release_count || 0 }}\`"
-            if [[ "${MR_TK_SIGNING_MODE:-auto}" == "auto" ]]; then
+            if [[ "${MR_TK_SIGNING_MODE:-}" == "auto" ]]; then
               echo ""
               echo "> **Note:** Release APKs were signed with an ephemeral temporary CI key (\`CN=Mr TK\`, alias \`mr-tk-auto-build\`). Re-sign with your permanent personal release key before distribution."
             fi
