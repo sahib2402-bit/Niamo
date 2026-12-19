@@ -257,13 +257,13 @@ fun MtEntryIcon(
                 modifier = modifier
                     .size(size)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xFF1F3D34)),
+                    .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_n_android),
                     contentDescription = "APK",
-                    tint = Color(0xFF4ADE80),
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(size * 0.66f)
                 )
             }

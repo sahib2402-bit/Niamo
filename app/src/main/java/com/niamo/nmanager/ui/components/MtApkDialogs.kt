@@ -74,6 +74,7 @@ import com.niamo.nmanager.dex.EncryptedDexAnalyzer
 import com.niamo.nmanager.filesystem.FileChecksums
 import com.niamo.nmanager.filesystem.FileManagerRepository
 import com.niamo.nmanager.filesystem.HashAndCryptoUtils
+import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.navigation.TopSection
 import com.niamo.nmanager.ui.NManagerViewModel
@@ -87,11 +88,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val MtDialogSurface = Color(0xFF2B2B2B)
-private val MtMenuSurface = Color(0xFF303030)
-private val MtActionBlue = Color(0xFF4BA3FF)
-private val MtLabelGray = Color(0xFFA0A0A0)
-private val MtValueText = Color(0xFFE6E6E6)
+private val MtDialogSurface: Color
+    @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+private val MtMenuSurface: Color
+    @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+private val MtActionBlue: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
+private val MtLabelGray: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val MtValueText: Color
+    @Composable get() = MaterialTheme.colorScheme.onSurface
 
 @Composable
 fun MtApkMetadataDialog(
@@ -209,17 +215,17 @@ fun MtApkMetadataDialog(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF1F3D34)),
+                                .background(MaterialTheme.colorScheme.primaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Android, contentDescription = resolvedTitle, tint = Color(0xFF4ADE80))
+                            Icon(Icons.Default.Android, contentDescription = resolvedTitle, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             resolvedTitle,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
@@ -600,7 +606,7 @@ fun MtMultiDexDialog(
             ) {
                 Text(
                     text = "MultiDex",
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 22.dp)
@@ -809,7 +815,7 @@ fun MtExtractApkDialog(
                                         @Suppress("DEPRECATION")
                                         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NManager_APKs")
                                     } else {
-                                        File(viewModel.fileRepo.appWorkspaceDir, "ExtractedAPKs")
+                                        NManagerStorage.extractedApkDir(context)
                                     }
                                     val finalDir = if (items.size > 1) File(baseOutDir, baseLabel) else baseOutDir
                                     InstalledAppsEngine.extractApksToLocalDir(items, finalDir).collect { p ->

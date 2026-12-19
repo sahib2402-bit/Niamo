@@ -80,11 +80,15 @@ import androidx.documentfile.provider.DocumentFile
 import com.niamo.nmanager.apk.InstalledAppInfo
 import com.niamo.nmanager.apk.InstalledAppsEngine
 import com.niamo.nmanager.filesystem.FileManagerRepository
+import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.navigation.ProtectionMode
 import com.niamo.nmanager.security.ApkProtectionAnalysis
 import com.niamo.nmanager.security.AppProtectionEngine
+import com.niamo.nmanager.security.IntegrityCheckResult
+import com.niamo.nmanager.security.ProtectionModulesHelper
 import com.niamo.nmanager.security.ProtectionProgress
 import com.niamo.nmanager.security.ProtectionReport
+import com.niamo.nmanager.security.ProtectionTechModule
 import com.niamo.nmanager.ui.NManagerViewModel
 import com.niamo.nmanager.ui.theme.JetBrainsMonoFamily
 import com.niamo.nmanager.ui.theme.LocalNManagerColors
@@ -128,6 +132,8 @@ fun AppProtectionStudioScreen(
     var progress by remember { mutableStateOf<ProtectionProgress?>(null) }
     var report by remember { mutableStateOf<ProtectionReport?>(null) }
     var runError by remember { mutableStateOf<String?>(null) }
+    var integrityResult by remember { mutableStateOf<IntegrityCheckResult?>(null) }
+    var showKeysDialog by remember { mutableStateOf(false) }
 
     BackHandler { viewModel.closeViewer() }
 
@@ -166,7 +172,7 @@ fun AppProtectionStudioScreen(
 
     fun startProtection() {
         val src = selectedApk ?: return
-        val outDir = File(viewModel.fileRepo.appWorkspaceDir, "protected").apply { mkdirs() }
+        val outDir = NManagerStorage.protectedApkDir(context)
         val base = src.nameWithoutExtension
         isRunning = true
         runError = null
@@ -491,8 +497,116 @@ fun AppProtectionStudioScreen(
                 item {
                     ProtectionReportCard(report = r, successColor = semantic.success)
                 }
+                item {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val exported = withContext(Dispatchers.IO) {
+                                    ProtectionModulesHelper.exportProtectionReportFile(context, r)
+                                }
+                                viewModel.showToast("Report saved: ${exported.name}")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Export Protection Report (.txt)")
+                    }
+                }
+            }
+
+            // Integrity Verification & Secure Key Management
+            if (analysis != null) {
+                item {
+                    val a = analysis!!
+                    Card {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Integrity Verification & Key Management", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            integrityResult = withContext(Dispatchers.IO) {
+                                                ProtectionModulesHelper.runIntegrityCheck(a)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Verify Integrity") }
+                                OutlinedButton(
+                                    onClick = { showKeysDialog = true },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Key Registry") }
+                            }
+                            integrityResult?.let { ic ->
+                                HorizontalDivider()
+                                Text("SHA-256: ${ic.apkSha256.take(32)}…", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
+                                Text(
+                                    "Signature: ${if (ic.signatureVerified) "VALID" else "INVALID/UNSIGNED"} (${ic.verifiedSchemes}) • DEX: ${ic.dexCount} • ABIs: ${ic.abiList.joinToString().ifBlank { "Pure DEX" }}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = JetBrainsMonoFamily
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Protection Technologies (Honest compatibility & build-time modules)
+            item {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Protection Technologies & Compatibility", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        ProtectionTechModule.entries.forEach { mod ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(mod.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            mod.supportStatus,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (mod.supportedLocally) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(mod.summary, style = MaterialTheme.typography.labelSmall)
+                                    Text(mod.limitation, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (mod == ProtectionTechModule.R8 && analysis != null) {
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                val f = withContext(Dispatchers.IO) {
+                                                    ProtectionModulesHelper.exportSuggestedProguardRules(context, analysis!!)
+                                                }
+                                                viewModel.showToast("Saved ${f.name} to Protected APK folder")
+                                            }
+                                        }) {
+                                            Text("Export Suggested R8 Rules (.pro)")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+    }
+
+    if (showKeysDialog) {
+        val records = remember { AppProtectionEngine.listKeyRegistry(context) }
+        AlertDialog(
+            onDismissRequest = { showKeysDialog = false },
+            title = { Text("Secure Key Registry") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (records.isEmpty()) Text("No protection keys recorded yet.", style = MaterialTheme.typography.bodySmall)
+                    else records.forEach { Text(it, style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showKeysDialog = false }) { Text("Close") } }
+        )
     }
 
     if (showAppPicker) {

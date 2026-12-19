@@ -3,80 +3,104 @@ package com.niamo.nmanager.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.EnhancedEncryption
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.FindReplace
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material.icons.filled.ManageSearch
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.niamo.nmanager.dex.DexClassInfo
-import com.niamo.nmanager.dex.DexReferenceHit
+import com.niamo.nmanager.dex.DexEditorTreeBuilder
+import com.niamo.nmanager.dex.DexFilterOptions
+import com.niamo.nmanager.dex.DexHistoryEntry
+import com.niamo.nmanager.dex.DexSearchHit
+import com.niamo.nmanager.dex.DexSearchOptions
+import com.niamo.nmanager.dex.DexSearchType
 import com.niamo.nmanager.dex.DexSmaliEngine
+import com.niamo.nmanager.dex.DexTreeRow
 import com.niamo.nmanager.dex.LoadedDexContainer
-import com.niamo.nmanager.editor.EditorLanguage
-import com.niamo.nmanager.editor.SyntaxHighlighter
-import com.niamo.nmanager.filesystem.FileManagerRepository
+import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.ui.NManagerViewModel
 import com.niamo.nmanager.ui.theme.JetBrainsMonoFamily
-import com.niamo.nmanager.ui.theme.LocalNManagerColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+
+private const val STRING_PAGE_SIZE = 200
 
 @Composable
 fun DexSmaliScreen(
@@ -85,8 +109,9 @@ fun DexSmaliScreen(
     projectId: Long? = null,
     initialDexNames: List<String> = emptyList()
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val semantic = LocalNManagerColors.current
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
     val projects by viewModel.apkProjects.collectAsStateWithLifecycle()
 
     val linkedProject = remember(projectId, sourceFile.absolutePath, projects) {
@@ -99,31 +124,53 @@ fun DexSmaliScreen(
     var container by remember { mutableStateOf<LoadedDexContainer?>(null) }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var selectedDexFilter by remember(initialDexNames) {
-        mutableStateOf(if (initialDexNames.size == 1) initialDexNames.first() else null)
-    }
-    var selectedDexSubset by remember(initialDexNames) {
-        mutableStateOf(if (initialDexNames.size > 1) initialDexNames.toSet() else emptySet())
-    }
-    var selectedPackageFilter by remember { mutableStateOf<String?>(null) }
-    var subTab by remember { mutableIntStateOf(0) }
+    var activeTab by remember { mutableIntStateOf(0) } // 0=EXPLORER, 1=HISTORY, 2=SEARCH, 3=STRINGS
 
-    var classQuery by remember { mutableStateOf("") }
-    var stringQuery by remember { mutableStateOf("") }
-    var stringHits by remember { mutableStateOf<List<String>>(emptyList()) }
-    var refQuery by remember { mutableStateOf("") }
-    var refHits by remember { mutableStateOf<List<DexReferenceHit>>(emptyList()) }
+    // Explorer tree state
+    var expandedPaths by remember { mutableStateOf(setOf<String>()) }
 
+    // History state
+    val historyItems = remember { mutableStateListOf<DexHistoryEntry>() }
+
+    val clipboardManager = LocalClipboardManager.current
+
+    // Search state
+    var searchOptions by remember { mutableStateOf(DexSearchOptions()) }
+    var searchHistory by remember { mutableStateOf(listOf<String>()) }
+    var searchResults by remember { mutableStateOf<List<DexSearchHit>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var showSearchDialog by remember { mutableStateOf(false) }
+    var showSearchInResultsDialog by remember { mutableStateOf(false) }
+    var showResultsOverflow by remember { mutableStateOf(false) }
+    var collapsedResultPackages by remember { mutableStateOf(setOf<String>()) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+
+    // Strings state
+    var stringFilter by remember { mutableStateOf(DexFilterOptions()) }
+    var stringItems by remember { mutableStateOf<List<String>>(emptyList()) }
+    var stringTotalCount by remember { mutableIntStateOf(0) }
+    var stringsLoading by remember { mutableStateOf(false) }
+    var showFilterDialog by remember { mutableStateOf(false) }
+    var showReplaceDialog by remember { mutableStateOf(false) }
+    var editingStringValue by remember { mutableStateOf<String?>(null) }
+    var replaceInitialFind by remember { mutableStateOf("") }
+    var replacingStrings by remember { mutableStateOf(false) }
+    var stringsJob by remember { mutableStateOf<Job?>(null) }
+
+    // Active Smali Editor state
     var activeClass by remember { mutableStateOf<DexClassInfo?>(null) }
     var activeSmali by remember { mutableStateOf<String?>(null) }
-    var editSmaliMode by remember { mutableStateOf(false) }
-    var editedSmaliBuffer by remember { mutableStateOf("") }
     var assembling by remember { mutableStateOf(false) }
+    var editorPrefs by remember { mutableStateOf(SmaliEditorPrefs()) }
 
-    fun loadDexContainer() {
+    // Menus
+    var showTopOverflow by remember { mutableStateOf(false) }
+    var showDrawerOverflow by remember { mutableStateOf(false) }
+
+    fun loadDexContainer(dexSubset: List<String> = initialDexNames) {
         scope.launch {
             loading = true
-            DexSmaliEngine.loadFromApkOrDex(sourceFile)
+            DexSmaliEngine.loadFromApkOrDex(sourceFile, dexSubset)
                 .onSuccess {
                     container = it
                     errorMsg = null
@@ -133,11 +180,60 @@ fun DexSmaliScreen(
         }
     }
 
-    LaunchedEffect(sourceFile.absolutePath) { loadDexContainer() }
+    fun loadStrings(append: Boolean = false) {
+        val loaded = container ?: return
+        stringsJob?.cancel()
+        stringsJob = scope.launch {
+            stringsLoading = true
+            val offset = if (append) stringItems.size else 0
+            val (page, total) = DexSmaliEngine.loadStringPool(loaded, stringFilter, offset, STRING_PAGE_SIZE)
+            stringItems = if (append) stringItems + page else page
+            stringTotalCount = total
+            stringsLoading = false
+        }
+    }
+
+    fun runSearch(opts: DexSearchOptions) {
+        val loaded = container ?: return
+        searchOptions = opts
+        if (opts.query.isNotBlank()) {
+            searchHistory = (listOf(opts.query) + searchHistory.filterNot { it == opts.query }).take(10)
+        }
+        searchJob?.cancel()
+        searchJob = scope.launch {
+            searching = true
+            searchResults = DexSmaliEngine.searchAdvanced(loaded, opts)
+            searching = false
+        }
+    }
+
+    fun openClass(cls: DexClassInfo) {
+        val loaded = container ?: return
+        activeClass = cls
+        activeSmali = null
+        historyItems.removeAll { it.dexName == cls.dexName && it.classDescriptor == cls.descriptor }
+        historyItems.add(0, DexHistoryEntry(cls.dexName, cls.descriptor, cls.simpleName, cls.readableName))
+        if (historyItems.size > 50) historyItems.removeAt(historyItems.lastIndex)
+        scope.launch {
+            DexSmaliEngine.disassembleClassToSmali(loaded, cls.dexName, cls.descriptor)
+                .onSuccess { activeSmali = it }
+                .onFailure { activeSmali = "Disassembly error: ${it.message}" }
+        }
+    }
+
+    LaunchedEffect(sourceFile.absolutePath, initialDexNames) {
+        loadDexContainer(initialDexNames)
+    }
+
+    LaunchedEffect(activeTab, container) {
+        if (activeTab == 3 && container != null && stringItems.isEmpty() && !stringsLoading) {
+            loadStrings(append = false)
+        }
+    }
 
     BackHandler {
         when {
-            editSmaliMode -> editSmaliMode = false
+            drawerState.isOpen -> scope.launch { drawerState.close() }
             activeClass != null -> {
                 activeClass = null
                 activeSmali = null
@@ -146,432 +242,807 @@ fun DexSmaliScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Surface(tonalElevation = 2.dp) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+    val projectSubtitle = linkedProject?.name ?: "Temporary project"
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = DexEditorPalette.DialogBg,
+                modifier = Modifier.width(290.dp)
             ) {
-                IconButton(onClick = {
-                    when {
-                        editSmaliMode -> editSmaliMode = false
-                        activeClass != null -> {
-                            activeClass = null
-                            activeSmali = null
+                Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(DexEditorPalette.TopBar)
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                projectSubtitle,
+                                color = DexEditorPalette.TextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                sourceFile.name,
+                                color = DexEditorPalette.TextSecondary,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        else -> viewModel.closeViewer()
+                        IconButton(onClick = {
+                            scope.launch { drawerState.close() }
+                            if (linkedProject == null && sourceFile.extension.equals("apk", true)) {
+                                viewModel.importApkProject(sourceFile)
+                            } else {
+                                viewModel.showToast("Project workspace active: $projectSubtitle")
+                            }
+                        }) {
+                            Icon(Icons.Default.Edit, contentDescription = "Save as project", tint = DexEditorPalette.TextPrimary)
+                        }
+                        Box {
+                            IconButton(onClick = { showDrawerOverflow = true }) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "Project menu", tint = DexEditorPalette.TextPrimary)
+                            }
+                            DropdownMenu(
+                                expanded = showDrawerOverflow,
+                                onDismissRequest = { showDrawerOverflow = false },
+                                containerColor = DexEditorPalette.DialogBg
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Save all", color = DexEditorPalette.TextPrimary) },
+                                    onClick = {
+                                        showDrawerOverflow = false
+                                        scope.launch { drawerState.close() }
+                                        viewModel.showToast(
+                                            if (linkedProject != null) "All assembled Smali changes are stored in ${linkedProject.name}."
+                                            else "Import as project to persist Smali modifications."
+                                        )
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Save as Project", color = DexEditorPalette.TextPrimary) },
+                                    onClick = {
+                                        showDrawerOverflow = false
+                                        scope.launch { drawerState.close() }
+                                        if (sourceFile.extension.equals("apk", true)) {
+                                            viewModel.importApkProject(sourceFile)
+                                        } else {
+                                            viewModel.showToast("Standalone DEX saved in workspace.")
+                                        }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Backup", color = DexEditorPalette.TextPrimary) },
+                                    onClick = {
+                                        showDrawerOverflow = false
+                                        scope.launch {
+                                            drawerState.close()
+                                            val backup = withContext(Dispatchers.IO) {
+                                                val dir = NManagerStorage.backupsDir(context)
+                                                val out = File(dir, "${sourceFile.nameWithoutExtension}_backup.${sourceFile.extension}")
+                                                sourceFile.copyTo(out, overwrite = true)
+                                            }
+                                            viewModel.showToast("Backup saved: ${NManagerStorage.displayPath(context, NManagerStorage.Subfolder.BACKUPS)}/${backup.name}")
+                                        }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Reset project", color = DexEditorPalette.TextPrimary) },
+                                    onClick = {
+                                        showDrawerOverflow = false
+                                        scope.launch { drawerState.close() }
+                                        expandedPaths = emptySet()
+                                        searchResults = emptyList()
+                                        stringItems = emptyList()
+                                        activeClass = null
+                                        activeSmali = null
+                                        loadDexContainer(initialDexNames)
+                                    }
+                                )
+                                HorizontalDivider(color = DexEditorPalette.Divider)
+                                DropdownMenuItem(
+                                    text = { Text("Exit", color = DexEditorPalette.TextPrimary) },
+                                    onClick = {
+                                        showDrawerOverflow = false
+                                        scope.launch { drawerState.close() }
+                                        viewModel.closeViewer()
+                                    }
+                                )
+                            }
+                        }
                     }
-                }) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(activeClass?.simpleName ?: "DEX & Smali Browser: ${sourceFile.name}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                    Text(
-                        activeClass?.readableName
-                            ?: if (linkedProject != null) "Project Workspace: ${linkedProject.name}"
-                            else "Multi-DEX & Baksmali Inspection",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = JetBrainsMonoFamily,
-                        maxLines = 1
+
+                    Spacer(Modifier.height(6.dp))
+                    DexDrawerItem(
+                        icon = Icons.Default.Code,
+                        label = "Dex Editor plus",
+                        selected = true,
+                        onClick = { scope.launch { drawerState.close() } }
+                    )
+                    DexDrawerItem(
+                        icon = Icons.Default.Translate,
+                        label = "Arsc Editor plus",
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            viewModel.openViewer(ActiveViewer.ApkInspector(sourceFile, initialTab = 2))
+                        }
                     )
                 }
-                if (activeClass == null) {
-                    IconButton(onClick = { viewModel.openViewer(ActiveViewer.EncryptedDexInspector(sourceFile)) }) {
-                        Icon(Icons.Default.EnhancedEncryption, contentDescription = "Encrypted DEX Inspection")
-                    }
-                    IconButton(onClick = { viewModel.openViewer(ActiveViewer.CompareTool(leftFile = sourceFile)) }) {
-                        Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = "Compare DEX")
-                    }
-                }
-                if (activeClass != null && activeSmali != null) {
-                    if (linkedProject != null && !editSmaliMode) {
-                        IconButton(
-                            onClick = {
-                                editedSmaliBuffer = activeSmali.orEmpty()
-                                editSmaliMode = true
-                            },
-                            modifier = Modifier.testTag("dex_edit_smali_btn")
-                        ) {
-                            Icon(Icons.Default.Edit, contentDescription = "Edit Smali in Project")
-                        }
-                    } else if (!editSmaliMode) {
-                        IconButton(onClick = {
-                            val out = File(viewModel.fileRepo.appWorkspaceDir, "${activeClass!!.simpleName}.smali")
-                            out.writeText(activeSmali!!)
-                            viewModel.openInTextEditor(out)
-                        }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Export Smali to Code Editor")
-                        }
-                    }
-                }
             }
         }
-
-        if (loading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+    ) {
+        val currentClass = activeClass
+        val currentContainer = container
+        if (currentClass != null && currentContainer != null) {
+            val (methods, fields) = remember(currentClass, currentContainer) {
+                DexSmaliEngine.getMethodsAndFields(currentContainer, currentClass.dexName, currentClass.descriptor)
             }
-            return
+            SmaliEditorView(
+                classInfo = currentClass,
+                initialSmali = activeSmali ?: "// Disassembling ${currentClass.readableName}…",
+                methods = methods,
+                fields = fields,
+                canAssembleToProject = linkedProject != null,
+                assembling = assembling,
+                prefs = editorPrefs,
+                onUpdatePrefs = { editorPrefs = it },
+                onOpenDrawer = { scope.launch { drawerState.open() } },
+                onClose = {
+                    activeClass = null
+                    activeSmali = null
+                },
+                onAssembleSave = { editedText ->
+                    val proj = linkedProject ?: return@SmaliEditorView
+                    assembling = true
+                    scope.launch {
+                        val unpacked = File(proj.workspaceDir, "unpacked")
+                        DexSmaliEngine.assembleSmaliIntoProjectDex(
+                            projectUnpackedDir = unpacked,
+                            dexName = currentClass.dexName,
+                            originalClassDescriptor = currentClass.descriptor,
+                            editedSmali = editedText
+                        ).onSuccess { msg ->
+                            activeSmali = editedText
+                            val idx = historyItems.indexOfFirst { it.classDescriptor == currentClass.descriptor }
+                            if (idx >= 0) historyItems[idx] = historyItems[idx].copy(edited = true)
+                            viewModel.showToast(msg)
+                            loadDexContainer(initialDexNames)
+                        }.onFailure { err ->
+                            viewModel.showToast("Smali error: ${err.message}")
+                        }
+                        assembling = false
+                    }
+                },
+                onExportSmali = { smaliText ->
+                    scope.launch {
+                        val out = withContext(Dispatchers.IO) {
+                            val dir = NManagerStorage.exportsDir(context)
+                            File(dir, "${currentClass.simpleName}.smali").also { it.writeText(smaliText) }
+                        }
+                        viewModel.showToast("Exported to ${NManagerStorage.displayPath(context, NManagerStorage.Subfolder.EXPORTS)}/${out.name}")
+                    }
+                },
+                onOpenSwitchDex = {
+                    activeClass = null
+                    activeSmali = null
+                    activeTab = 0
+                },
+                onToast = { viewModel.showToast(it) }
+            )
+            return@ModalNavigationDrawer
         }
 
-        errorMsg?.let { err ->
-            Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text(err, color = MaterialTheme.colorScheme.error)
-            }
-            return
-        }
-
-        val loaded = container ?: return
-
-        // Viewing or editing a disassembled class
-        val cls = activeClass
-        if (cls != null) {
-            val (methods, fields) = remember(cls) {
-                DexSmaliEngine.getMethodsAndFields(loaded, cls.dexName, cls.descriptor)
-            }
-            if (editSmaliMode && linkedProject != null) {
-                val defaultColor = MaterialTheme.colorScheme.onBackground
-                val highlightTransformation = remember(semantic, defaultColor) {
-                    VisualTransformation { text ->
-                        val builder = AnnotatedString.Builder()
-                        val lines = text.text.lines()
-                        lines.forEachIndexed { idx, line ->
-                            builder.append(SyntaxHighlighter.highlightLine(line, EditorLanguage.SMALI, semantic, defaultColor))
-                            if (idx < lines.lastIndex) builder.append('\n')
-                        }
-                        TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
-                    }
-                }
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Editing ${cls.simpleName} (${cls.dexName})", style = MaterialTheme.typography.labelMedium)
-                            Button(
-                                enabled = !assembling,
-                                onClick = {
-                                    assembling = true
-                                    scope.launch {
-                                        val unpacked = File(linkedProject.workspaceDir, "unpacked")
-                                        DexSmaliEngine.assembleSmaliIntoProjectDex(
-                                            projectUnpackedDir = unpacked,
-                                            dexName = cls.dexName,
-                                            originalClassDescriptor = cls.descriptor,
-                                            editedSmali = editedSmaliBuffer
-                                        ).onSuccess { msg ->
-                                            activeSmali = editedSmaliBuffer
-                                            editSmaliMode = false
-                                            viewModel.showToast(msg)
-                                            loadDexContainer()
-                                        }.onFailure { err ->
-                                            viewModel.showToast("Smali error: ${err.message}")
-                                        }
-                                        assembling = false
-                                    }
-                                },
-                                modifier = Modifier.testTag("dex_assemble_smali_btn")
-                            ) {
-                                Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (assembling) "Assembling…" else "Assemble to DEX")
-                            }
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .background(semantic.codeBackground)
-                            .verticalScroll(rememberScrollState())
-                            .horizontalScroll(rememberScrollState())
-                            .padding(12.dp)
+        Column(modifier = Modifier.fillMaxSize().background(DexEditorPalette.ContentBg)) {
+            // Exact MT Manager Top Bar: Hamburger | Dex Editor plus / Temporary project | Hammer | Overflow
+            Surface(color = DexEditorPalette.TopBar) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { scope.launch { drawerState.open() } },
+                        modifier = Modifier.testTag("dex_drawer_btn")
                     ) {
-                        BasicTextField(
-                            value = editedSmaliBuffer,
-                            onValueChange = { editedSmaliBuffer = it },
-                            textStyle = TextStyle(fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, color = defaultColor),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            visualTransformation = highlightTransformation,
-                            modifier = Modifier.fillMaxWidth().testTag("smali_code_editor")
+                        Icon(Icons.Default.Menu, contentDescription = "Open project drawer", tint = DexEditorPalette.TextPrimary)
+                    }
+                    Column(modifier = Modifier.weight(1f).padding(start = 4.dp)) {
+                        Text(
+                            text = "Dex Editor plus",
+                            color = DexEditorPalette.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = projectSubtitle,
+                            color = DexEditorPalette.TextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-                return
-            }
-
-            var classTab by remember { mutableIntStateOf(0) }
-            TabRow(selectedTabIndex = classTab) {
-                Tab(selected = classTab == 0, onClick = { classTab = 0 }, text = { Text("Smali") })
-                Tab(selected = classTab == 1, onClick = { classTab = 1 }, text = { Text("Methods (${methods.size})") })
-                Tab(selected = classTab == 2, onClick = { classTab = 2 }, text = { Text("Fields (${fields.size})") })
-            }
-            when (classTab) {
-                0 -> {
-                    val smali = activeSmali ?: "Disassembling…"
-                    val lines = remember(smali) { smali.lines() }
-                    val defaultColor = MaterialTheme.colorScheme.onBackground
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .background(semantic.codeBackground)
-                            .horizontalScroll(rememberScrollState()),
-                        contentPadding = PaddingValues(10.dp)
+                    IconButton(
+                        onClick = {
+                            if (linkedProject != null) {
+                                viewModel.openViewer(ActiveViewer.ApkProjects(initialProjectId = linkedProject.id))
+                            } else if (sourceFile.extension.equals("apk", true)) {
+                                viewModel.importApkProject(sourceFile)
+                            } else {
+                                viewModel.showToast("DEX loaded (${container?.summaries?.size ?: 0} file(s)).")
+                            }
+                        },
+                        modifier = Modifier.testTag("dex_build_btn")
                     ) {
-                        items(lines.size) { i ->
-                            Row {
-                                Text(
-                                    text = "${(i + 1).toString().padStart(4)} ",
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = SyntaxHighlighter.highlightLine(lines[i], EditorLanguage.SMALI, semantic, defaultColor),
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
+                        Icon(Icons.Default.Build, contentDescription = "Compile / build project", tint = DexEditorPalette.TextPrimary)
                     }
-                }
-                1 -> {
-                    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(methods) { m ->
-                            Card {
-                                Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-                                    Text("${m.name}(${m.parameters.joinToString(", ")}): ${m.returnType}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                    Text("${m.instructionCount} instructions", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box {
+                        IconButton(
+                            onClick = { showTopOverflow = true },
+                            modifier = Modifier.testTag("dex_top_overflow_btn")
+                        ) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = DexEditorPalette.TextPrimary)
+                        }
+                        DropdownMenu(
+                            expanded = showTopOverflow,
+                            onDismissRequest = { showTopOverflow = false },
+                            containerColor = DexEditorPalette.DialogBg
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Reload DEX", color = DexEditorPalette.TextPrimary) },
+                                onClick = { showTopOverflow = false; loadDexContainer(initialDexNames) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Expand all visible", color = DexEditorPalette.TextPrimary) },
+                                onClick = {
+                                    showTopOverflow = false
+                                    val c = container ?: return@DropdownMenuItem
+                                    val classes = DexSmaliEngine.listClasses(c)
+                                    val idx = DexEditorTreeBuilder.buildIndex(classes)
+                                    expandedPaths = idx.childFolders[""].orEmpty().toSet()
                                 }
-                            }
-                        }
-                    }
-                }
-                2 -> {
-                    LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(fields) { f ->
-                            Card {
-                                Text("${f.name}: ${f.type}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(10.dp))
-                            }
-                        }
-                    }
-                }
-            }
-            return
-        }
-
-        if (linkedProject == null && sourceFile.extension.equals("apk", ignoreCase = true)) {
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Read-only DEX browser. Import project to edit & assemble Smali.", style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
-                    OutlinedButton(onClick = { viewModel.importApkProject(sourceFile) }) {
-                        Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Edit Project")
-                    }
-                }
-            }
-        }
-
-        // Multi-DEX Filter Pills
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            FilterChip(
-                selected = selectedDexFilter == null && selectedDexSubset.isEmpty(),
-                onClick = {
-                    selectedDexFilter = null
-                    selectedDexSubset = emptySet()
-                },
-                label = { Text("All DEX (${loaded.summaries.sumOf { it.classCount }})") }
-            )
-            if (selectedDexSubset.isNotEmpty()) {
-                FilterChip(
-                    selected = selectedDexFilter == null,
-                    onClick = { selectedDexFilter = null },
-                    label = { Text("Selected (${selectedDexSubset.size} DEX)") }
-                )
-            }
-            loaded.summaries.forEach { s ->
-                FilterChip(
-                    selected = selectedDexFilter == s.dexName || (selectedDexFilter == null && s.dexName in selectedDexSubset),
-                    onClick = {
-                        selectedDexSubset = emptySet()
-                        selectedDexFilter = s.dexName
-                    },
-                    label = { Text("${s.dexName} (${s.classCount})") }
-                )
-            }
-        }
-
-        TabRow(selectedTabIndex = subTab) {
-            Tab(selected = subTab == 0, onClick = { subTab = 0 }, text = { Text("Classes") }, modifier = Modifier.testTag("dex_classes_tab"))
-            Tab(selected = subTab == 1, onClick = { subTab = 1 }, text = { Text("Packages") }, modifier = Modifier.testTag("dex_packages_tab"))
-            Tab(selected = subTab == 2, onClick = { subTab = 2 }, text = { Text("DEX Files") }, modifier = Modifier.testTag("dex_files_tab"))
-            Tab(selected = subTab == 3, onClick = { subTab = 3 }, text = { Text("Strings") }, modifier = Modifier.testTag("dex_strings_tab"))
-            Tab(selected = subTab == 4, onClick = { subTab = 4 }, text = { Text("Refs") }, modifier = Modifier.testTag("dex_refs_tab"))
-        }
-
-        val allClasses = remember(loaded, selectedDexFilter, selectedDexSubset) {
-            val base = DexSmaliEngine.listClasses(loaded, selectedDexFilter)
-            if (selectedDexFilter == null && selectedDexSubset.isNotEmpty()) {
-                base.filter { it.dexName in selectedDexSubset }
-            } else {
-                base
-            }
-        }
-
-        when (subTab) {
-            0 -> {
-                val filtered = remember(allClasses, classQuery, selectedPackageFilter) {
-                    allClasses.filter { c ->
-                        (selectedPackageFilter == null || c.packageName == selectedPackageFilter) &&
-                            (classQuery.isBlank() || c.readableName.contains(classQuery, true))
-                    }.take(400)
-                }
-                Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (selectedPackageFilter != null) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(
-                                selected = true,
-                                onClick = { selectedPackageFilter = null },
-                                label = { Text("Package: $selectedPackageFilter  ✕") }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Collapse all", color = DexEditorPalette.TextPrimary) },
+                                onClick = { showTopOverflow = false; expandedPaths = emptySet() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Backup APK/DEX", color = DexEditorPalette.TextPrimary) },
+                                onClick = {
+                                    showTopOverflow = false
+                                    scope.launch {
+                                        val out = withContext(Dispatchers.IO) {
+                                            File(NManagerStorage.backupsDir(context), sourceFile.name).also {
+                                                sourceFile.copyTo(it, overwrite = true)
+                                            }
+                                        }
+                                        viewModel.showToast("Backed up to Backups/${out.name}")
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Close", color = DexEditorPalette.TextPrimary) },
+                                onClick = { showTopOverflow = false; viewModel.closeViewer() }
                             )
                         }
                     }
-                    OutlinedTextField(
-                        value = classQuery,
-                        onValueChange = { classQuery = it },
-                        label = { Text("Search ${allClasses.size} classes or methods…") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                }
+            }
+
+            // Exact 4 Tabs: EXPLORER | HISTORY | SEARCH | STRINGS
+            val tabs = listOf("EXPLORER", "HISTORY", "SEARCH", "STRINGS")
+            TabRow(
+                selectedTabIndex = activeTab,
+                containerColor = DexEditorPalette.TabBar,
+                contentColor = DexEditorPalette.TextPrimary,
+                indicator = { tabPositions ->
+                    if (activeTab in tabPositions.indices) {
+                        TabRowDefaults.SecondaryIndicator(
+                            modifier = Modifier.tabIndicatorOffset(tabPositions[activeTab]),
+                            height = 2.5.dp,
+                            color = DexEditorPalette.AccentBlue
+                        )
+                    }
+                },
+                divider = { HorizontalDivider(color = DexEditorPalette.Divider) }
+            ) {
+                tabs.forEachIndexed { index, title ->
+                    Tab(
+                        selected = activeTab == index,
+                        onClick = { activeTab = index },
+                        modifier = Modifier.testTag("dex_tab_${title.lowercase()}"),
+                        text = {
+                            Text(
+                                text = title,
+                                fontSize = 12.sp,
+                                fontWeight = if (activeTab == index) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (activeTab == index) DexEditorPalette.TextPrimary else DexEditorPalette.TextSecondary,
+                                maxLines = 1
+                            )
+                        }
                     )
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(filtered, key = { "${it.dexName}:${it.descriptor}" }) { c ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        activeClass = c
-                                        activeSmali = null
-                                        scope.launch {
-                                            DexSmaliEngine.disassembleClassToSmali(loaded, c.dexName, c.descriptor)
-                                                .onSuccess { activeSmali = it }
-                                                .onFailure { activeSmali = "Disassembly error: ${it.message}" }
+                }
+            }
+
+            if (loading) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(color = DexEditorPalette.AccentBlue)
+                        Text(
+                            if (initialDexNames.isNotEmpty()) "Loading ${initialDexNames.size} DEX file(s)…"
+                            else "Loading DEX packages…",
+                            color = DexEditorPalette.TextSecondary,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+                return@Column
+            }
+
+            errorMsg?.let { err ->
+                Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(err, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+                }
+                return@Column
+            }
+
+            val loaded = container ?: return@Column
+            val allClasses = remember(loaded) { DexSmaliEngine.listClasses(loaded) }
+            val treeIndex = remember(allClasses) { DexEditorTreeBuilder.buildIndex(allClasses) }
+            val visibleRows = remember(treeIndex, expandedPaths) {
+                DexEditorTreeBuilder.flattenVisible(treeIndex, expandedPaths)
+            }
+
+            when (activeTab) {
+                // EXPLORER
+                0 -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().testTag("dex_explorer_list"),
+                        contentPadding = PaddingValues(vertical = 4.dp)
+                    ) {
+                        items(visibleRows, key = { it.stableKey }) { row ->
+                            when (row) {
+                                is DexTreeRow.FolderRow -> {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .clickable {
+                                                expandedPaths = if (row.isExpanded) {
+                                                    expandedPaths - row.fullPath
+                                                } else {
+                                                    expandedPaths + row.fullPath
+                                                }
+                                            }
+                                            .padding(start = (6 + row.depth * 18).dp, end = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = if (row.isExpanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                                            contentDescription = if (row.isExpanded) "Collapse" else "Expand",
+                                            tint = DexEditorPalette.TextSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(DexEditorPalette.FolderBadge),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Folder,
+                                                contentDescription = null,
+                                                tint = DexEditorPalette.TextPrimary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(
+                                            text = row.displayName,
+                                            color = DexEditorPalette.TextPrimary,
+                                            fontSize = 15.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                                is DexTreeRow.ClassRow -> {
+                                    val c = row.classInfo
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .clickable { openClass(c) }
+                                            .padding(start = (24 + row.depth * 18).dp, end = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(24.dp).clip(CircleShape).background(DexEditorPalette.ClassBadge),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("C", color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = c.simpleName,
+                                                color = DexEditorPalette.TextPrimary,
+                                                fontSize = 14.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${c.dexName} • ${c.methodCount}m, ${c.fieldCount}f",
+                                                color = DexEditorPalette.TextSecondary,
+                                                fontSize = 11.sp,
+                                                fontFamily = JetBrainsMonoFamily,
+                                                maxLines = 1
+                                            )
                                         }
                                     }
-                                    .padding(vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(c.simpleName, style = MaterialTheme.typography.titleSmall)
-                                    Text("${c.packageName} • ${c.dexName} (${c.methodCount}m, ${c.fieldCount}f)", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        }
-                    }
-                }
-            }
-
-            1 -> {
-                val packages = remember(allClasses) { DexSmaliEngine.listPackages(allClasses) }
-                LazyColumn(contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(packages, key = { it.packageName }) { pkg ->
-                        Card(onClick = {
-                            selectedPackageFilter = if (pkg.packageName == "(default)") "" else pkg.packageName
-                            subTab = 0
-                        }) {
-                            Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(pkg.packageName, fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                    Text("${pkg.classCount} classes • ${pkg.methodCount} methods", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            2 -> {
-                LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(loaded.summaries, key = { it.dexName }) { sum ->
-                        Card(onClick = {
-                            selectedDexFilter = sum.dexName
-                            subTab = 0
-                        }) {
-                            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(sum.dexName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "DEX v${sum.dexVersion} • Size ${FileManagerRepository.formatSize(sum.fileSizeBytes)} • Adler32 ${sum.checksumHex}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = JetBrainsMonoFamily
-                                )
-                                Text(
-                                    "${sum.classCount} classes • ${sum.methodCount} methods • ${sum.fieldCount} fields • ${sum.stringCount} strings",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                // HISTORY
+                1 -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        DexSectionHeader(
+                            title = "Recent classes",
+                            trailingIcon = if (historyItems.isNotEmpty()) Icons.Default.DeleteSweep else null,
+                            trailingDesc = "Clear history",
+                            onTrailingClick = { historyItems.clear() }
+                        )
+                        if (historyItems.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("No recently opened classes yet.", color = DexEditorPalette.TextSecondary, fontSize = 14.sp)
+                            }
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                items(historyItems, key = { "${it.dexName}:${it.classDescriptor}" }) { item ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 52.dp)
+                                            .clickable {
+                                                val match = allClasses.firstOrNull {
+                                                    it.dexName == item.dexName && it.descriptor == item.classDescriptor
+                                                }
+                                                if (match != null) openClass(match)
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(26.dp).clip(CircleShape).background(DexEditorPalette.ClassBadge),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("C", color = MaterialTheme.colorScheme.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = if (item.edited) "${item.simpleName} (edited)" else item.simpleName,
+                                                color = DexEditorPalette.TextPrimary,
+                                                fontSize = 14.sp
+                                            )
+                                            Text(
+                                                text = "${item.readableName} • ${item.dexName}",
+                                                color = DexEditorPalette.TextSecondary,
+                                                fontSize = 11.sp,
+                                                fontFamily = JetBrainsMonoFamily,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider(color = DexEditorPalette.Divider)
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            3 -> {
-                Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = stringQuery,
-                            onValueChange = { stringQuery = it },
-                            label = { Text("Search DEX string pool") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(onClick = {
-                            scope.launch { stringHits = DexSmaliEngine.searchStrings(loaded, stringQuery) }
-                        }) { Text("Search") }
+                // SEARCH (Exact reference screenshot layout: 4 Function rows + grouped hierarchical results)
+                2 -> {
+                    val groupedResults = remember(searchResults) {
+                        searchResults.groupBy { hit ->
+                            hit.readableClass.substringBeforeLast('.', "(default)")
+                        }.toSortedMap()
                     }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(stringHits) { s ->
-                            Card {
-                                Text(s, fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth().padding(8.dp))
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        DexSectionHeader(title = "Function")
+                        DexActionRow(Icons.Default.Search, "Start a new search", "dex_start_new_search_row") {
+                            showSearchDialog = true
+                        }
+                        DexActionRow(Icons.Default.ManageSearch, "Search in current results", "dex_search_in_results_row") {
+                            if (searchResults.isEmpty()) viewModel.showToast("Run a search first.")
+                            else showSearchInResultsDialog = true
+                        }
+                        DexActionRow(Icons.Default.FindReplace, "Replace in current results", "dex_search_replace_row") {
+                            replaceInitialFind = searchOptions.query
+                            showReplaceDialog = true
+                        }
+                        DexActionRow(Icons.Default.Clear, "Clear search results", "dex_search_clear_row") {
+                            searchResults = emptyList()
+                            collapsedResultPackages = emptySet()
+                            searchOptions = DexSearchOptions()
+                        }
+
+                        // Results header bar: "search results (N) - query" with 3-dot overflow menu
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(DexEditorPalette.SectionHeaderBg)
+                                .padding(start = 14.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (searchOptions.query.isNotBlank()) {
+                                    "search results (${searchResults.size}) -  ${searchOptions.query}"
+                                } else {
+                                    "search results (${searchResults.size})"
+                                },
+                                color = DexEditorPalette.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Box {
+                                IconButton(
+                                    onClick = { showResultsOverflow = true },
+                                    modifier = Modifier.testTag("dex_results_overflow_btn")
+                                ) {
+                                    Icon(
+                                        Icons.Default.MoreVert,
+                                        contentDescription = "Search results options",
+                                        tint = DexEditorPalette.TextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showResultsOverflow,
+                                    onDismissRequest = { showResultsOverflow = false },
+                                    containerColor = DexEditorPalette.DialogBg
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Expand all", color = DexEditorPalette.TextPrimary) },
+                                        onClick = { showResultsOverflow = false; collapsedResultPackages = emptySet() }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Collapse all", color = DexEditorPalette.TextPrimary) },
+                                        onClick = { showResultsOverflow = false; collapsedResultPackages = groupedResults.keys.toSet() }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Copy query", color = DexEditorPalette.TextPrimary) },
+                                        onClick = {
+                                            showResultsOverflow = false
+                                            if (searchOptions.query.isNotBlank()) {
+                                                clipboardManager.setText(AnnotatedString(searchOptions.query))
+                                                viewModel.showToast("Copied search query")
+                                            }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Clear results", color = DexEditorPalette.TextPrimary) },
+                                        onClick = {
+                                            showResultsOverflow = false
+                                            searchResults = emptyList()
+                                            searchOptions = DexSearchOptions()
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (searching || replacingStrings) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = DexEditorPalette.AccentBlue, modifier = Modifier.size(28.dp))
+                            }
+                        } else if (searchResults.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                                Text("No search results yet.", color = DexEditorPalette.TextSecondary, fontSize = 13.5.sp)
+                            }
+                        } else {
+                            val highlightBg = MaterialTheme.colorScheme.primaryContainer
+                            val highlightFg = MaterialTheme.colorScheme.primary
+                            LazyColumn(modifier = Modifier.fillMaxSize().testTag("dex_search_results_list")) {
+                                groupedResults.forEach { (pkgName, hitsInPkg) ->
+                                    val isCollapsed = pkgName in collapsedResultPackages
+                                    item(key = "pkg:$pkgName") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .clickable {
+                                                    collapsedResultPackages = if (isCollapsed) collapsedResultPackages - pkgName else collapsedResultPackages + pkgName
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isCollapsed) Icons.Default.ChevronRight else Icons.Default.ExpandMore,
+                                                contentDescription = if (isCollapsed) "Expand" else "Collapse",
+                                                tint = DexEditorPalette.TextSecondary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(26.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(DexEditorPalette.FolderBadge),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Folder,
+                                                    contentDescription = null,
+                                                    tint = DexEditorPalette.AccentBlue,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(
+                                                text = pkgName,
+                                                color = DexEditorPalette.TextPrimary,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        HorizontalDivider(color = DexEditorPalette.Divider)
+                                    }
+
+                                    if (!isCollapsed) {
+                                        val byClass = hitsInPkg.groupBy { it.dexName to it.classDescriptor }
+                                        byClass.forEach { (_, classHits) ->
+                                            val firstHit = classHits.first()
+                                            item(key = "cls:${firstHit.dexName}:${firstHit.classDescriptor}") {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable {
+                                                            val match = allClasses.firstOrNull {
+                                                                it.dexName == firstHit.dexName && it.descriptor == firstHit.classDescriptor
+                                                            }
+                                                            if (match != null) openClass(match)
+                                                        }
+                                                        .padding(start = 26.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
+                                                ) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(22.dp)
+                                                                .clip(CircleShape)
+                                                                .background(DexEditorPalette.ClassBadge),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Text("C", color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                        }
+                                                        Spacer(Modifier.width(10.dp))
+                                                        Text(
+                                                            text = firstHit.simpleName,
+                                                            color = DexEditorPalette.TextPrimary,
+                                                            fontSize = 13.5.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        Text(
+                                                            text = firstHit.dexName,
+                                                            color = DexEditorPalette.TextSecondary,
+                                                            fontSize = 10.sp,
+                                                            fontFamily = JetBrainsMonoFamily
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.height(4.dp))
+                                                    classHits.forEach { hit ->
+                                                        val highlightedDetail = remember(hit.detail, searchOptions.query, highlightBg, highlightFg) {
+                                                            highlightMatchText(hit.detail, searchOptions.query, highlightBg, highlightFg)
+                                                        }
+                                                        Text(
+                                                            text = highlightedDetail,
+                                                            color = DexEditorPalette.TextPrimary,
+                                                            fontSize = 12.sp,
+                                                            fontFamily = JetBrainsMonoFamily,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.padding(start = 32.dp, top = 2.dp, bottom = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                                HorizontalDivider(color = DexEditorPalette.Divider)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            4 -> {
-                Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = refQuery,
-                            onValueChange = { refQuery = it },
-                            label = { Text("Search method / field / string refs") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
+                // STRINGS (Exact reference screenshot layout: Reload / Filter / Replace in current results + Filter header + Edit Dialog)
+                3 -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        DexSectionHeader(title = "Function")
+                        DexActionRow(Icons.Default.Refresh, "Reload", "dex_strings_reload_row") {
+                            loadStrings(append = false)
+                        }
+                        DexActionRow(
+                            Icons.Default.FilterList,
+                            if (stringFilter.query.isNotBlank()) "Filter (${stringFilter.query})" else "Filter",
+                            "dex_strings_filter_row"
+                        ) { showFilterDialog = true }
+                        DexActionRow(Icons.Default.FindReplace, "Replace in current results", "dex_strings_replace_row") {
+                            replaceInitialFind = stringFilter.query
+                            showReplaceDialog = true
+                        }
+                        DexSectionHeader(
+                            title = if (stringFilter.query.isNotBlank()) {
+                                "Filter: ${stringFilter.query} ($stringTotalCount)"
+                            } else {
+                                "String pool ($stringTotalCount)"
+                            }
                         )
-                        Button(onClick = {
-                            scope.launch { refHits = DexSmaliEngine.searchReferences(loaded, refQuery) }
-                        }) { Text("Find") }
-                    }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(refHits) { hit ->
-                            Card {
-                                Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
-                                    Text("${hit.callerClass}.${hit.callerMethod}()", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                    Text("-> ${hit.targetDescription}", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        if ((stringsLoading && stringItems.isEmpty()) || replacingStrings) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = DexEditorPalette.AccentBlue, modifier = Modifier.size(28.dp))
+                            }
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                items(stringItems) { str ->
+                                    Text(
+                                        text = str,
+                                        color = DexEditorPalette.TextPrimary,
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 13.sp,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .clickable {
+                                                editingStringValue = str
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    )
+                                    HorizontalDivider(color = DexEditorPalette.Divider)
+                                }
+                                if (stringItems.size < stringTotalCount) {
+                                    item {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .clickable { loadStrings(append = true) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                "Load more (${stringTotalCount - stringItems.size} remaining)",
+                                                color = DexEditorPalette.AccentBlue,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -579,5 +1050,222 @@ fun DexSmaliScreen(
                 }
             }
         }
+    }
+
+    if (showSearchDialog) {
+        DexSearchDialog(
+            initialOptions = searchOptions,
+            searchHistory = searchHistory,
+            onDismiss = { showSearchDialog = false },
+            onConfirm = { opts ->
+                showSearchDialog = false
+                runSearch(opts)
+            }
+        )
+    }
+
+    if (showFilterDialog) {
+        DexStringFilterDialog(
+            initialFilter = stringFilter,
+            onDismiss = { showFilterDialog = false },
+            onConfirm = { filter ->
+                showFilterDialog = false
+                stringFilter = filter
+                loadStrings(append = false)
+            }
+        )
+    }
+
+    if (showSearchInResultsDialog) {
+        DexStringFilterDialog(
+            initialFilter = DexFilterOptions(),
+            onDismiss = { showSearchInResultsDialog = false },
+            onConfirm = { subFilter ->
+                showSearchInResultsDialog = false
+                if (subFilter.query.isNotBlank()) {
+                    searchResults = searchResults.filter { hit ->
+                        DexEditorTreeBuilder.matchesQuery(hit.detail, subFilter.query, subFilter.matchCase, subFilter.regex, subFilter.exactlyMatch) ||
+                            DexEditorTreeBuilder.matchesQuery(hit.readableClass, subFilter.query, subFilter.matchCase, subFilter.regex, subFilter.exactlyMatch)
+                    }
+                    viewModel.showToast("Filtered to ${searchResults.size} result(s).")
+                }
+            }
+        )
+    }
+
+    if (showReplaceDialog) {
+        DexStringReplaceDialog(
+            initialFind = replaceInitialFind,
+            hasProjectWorkspace = linkedProject != null,
+            onDismiss = { showReplaceDialog = false },
+            onSearchAndOpenClass = { find ->
+                showReplaceDialog = false
+                activeTab = 2
+                runSearch(DexSearchOptions(query = find, type = DexSearchType.STRING))
+            },
+            onReplaceStrings = { find, replace, matchCase ->
+                val proj = linkedProject ?: return@DexStringReplaceDialog
+                val loaded = container ?: return@DexStringReplaceDialog
+                showReplaceDialog = false
+                replacingStrings = true
+                scope.launch {
+                    val unpacked = File(proj.workspaceDir, "unpacked")
+                    DexSmaliEngine.replaceStringInProjectDex(loaded, unpacked, find, replace, matchCase = matchCase, exactOnly = false)
+                        .onSuccess { count ->
+                            viewModel.showToast("Replaced string in $count class(es).")
+                            loadDexContainer(initialDexNames)
+                            loadStrings(append = false)
+                        }
+                        .onFailure { err ->
+                            viewModel.showToast("Replace failed: ${err.message}")
+                        }
+                    replacingStrings = false
+                }
+            }
+        )
+    }
+
+    editingStringValue?.let { original ->
+        DexEditStringDialog(
+            originalValue = original,
+            hasProjectWorkspace = linkedProject != null,
+            onDismiss = { editingStringValue = null },
+            onSearch = { target ->
+                editingStringValue = null
+                activeTab = 2
+                runSearch(DexSearchOptions(query = target, type = DexSearchType.STRING, exactlyMatch = true))
+            },
+            onSave = { updated ->
+                editingStringValue = null
+                if (updated == original) return@DexEditStringDialog
+                val proj = linkedProject
+                val loaded = container
+                if (proj == null || loaded == null) {
+                    viewModel.showToast("Read-only APK: tap the hammer icon to import as a Project Workspace before saving edits.")
+                } else {
+                    replacingStrings = true
+                    scope.launch {
+                        val unpacked = File(proj.workspaceDir, "unpacked")
+                        DexSmaliEngine.replaceStringInProjectDex(loaded, unpacked, original, updated, matchCase = true, exactOnly = true)
+                            .onSuccess { count ->
+                                viewModel.showToast(
+                                    if (count > 0) "Updated string in $count class(es)."
+                                    else "No direct const-string instruction matched."
+                                )
+                                loadDexContainer(initialDexNames)
+                                loadStrings(append = false)
+                            }
+                            .onFailure { err ->
+                                viewModel.showToast("String update failed: ${err.message}")
+                            }
+                        replacingStrings = false
+                    }
+                }
+            }
+        )
+    }
+}
+
+private fun highlightMatchText(
+    source: String,
+    query: String,
+    highlightBg: Color,
+    highlightFg: Color
+): AnnotatedString = buildAnnotatedString {
+    append(source)
+    if (query.isBlank()) return@buildAnnotatedString
+    var start = 0
+    while (start < source.length) {
+        val idx = source.indexOf(query, startIndex = start, ignoreCase = true)
+        if (idx < 0) break
+        addStyle(
+            style = SpanStyle(
+                background = highlightBg,
+                color = highlightFg,
+                fontWeight = FontWeight.SemiBold
+            ),
+            start = idx,
+            end = (idx + query.length).coerceAtMost(source.length)
+        )
+        start = idx + query.length.coerceAtLeast(1)
+    }
+}
+
+@Composable
+private fun DexSectionHeader(
+    title: String,
+    trailingIcon: ImageVector? = null,
+    trailingDesc: String? = null,
+    onTrailingClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(DexEditorPalette.SectionHeaderBg)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(title, color = DexEditorPalette.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        if (trailingIcon != null && onTrailingClick != null) {
+            IconButton(onClick = onTrailingClick) {
+                Icon(trailingIcon, contentDescription = trailingDesc, tint = DexEditorPalette.TextSecondary, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DexActionRow(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = DexEditorPalette.TextSecondary, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(16.dp))
+        Text(label, color = DexEditorPalette.TextPrimary, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    HorizontalDivider(color = DexEditorPalette.Divider)
+}
+
+@Composable
+private fun DexDrawerItem(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .background(if (selected) DexEditorPalette.AccentBlue.copy(alpha = 0.16f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = if (selected) DexEditorPalette.AccentBlue else DexEditorPalette.TextSecondary,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            label,
+            color = if (selected) DexEditorPalette.AccentBlue else DexEditorPalette.TextPrimary,
+            fontSize = 15.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
+        )
     }
 }

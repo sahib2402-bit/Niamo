@@ -25,6 +25,11 @@ on:
           - auto
           - personal
           - unsigned
+      run_unit_tests:
+        description: "Run local JVM unit tests before packaging"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -132,6 +137,16 @@ jobs:
           MODE="${{ github.event.inputs.signing_mode || 'auto' }}"
           bash scripts/ci-prepare-signing.sh "${MODE}"
 
+      - name: Run Unit Tests (Optional)
+        if: ${{ github.event.inputs.run_unit_tests == 'true' }}
+        run: |
+          TASKS=""
+          for MOD in $(python3 -c 'import json,sys; print(" ".join(json.loads(sys.argv[1])))' '${{ steps.detect.outputs.modules_json }}'); do
+            TASKS="${TASKS} ${MOD}:testDebugUnitTest"
+          done
+          echo "[Mr TK CI] Running unit tests:${TASKS}"
+          ./gradlew --no-daemon --stacktrace --init-script scripts/mr-tk-ci.init.gradle ${TASKS}
+
       - name: Build Debug APKs
         if: ${{ (github.event.inputs.build_variant || 'both') == 'both' || github.event.inputs.build_variant == 'debug' }}
         run: |
@@ -160,15 +175,25 @@ jobs:
           RELEASE_COUNT=0
           SIGN_MODE="${MR_TK_SIGNING_MODE:-auto}"
 
+          MODULE_COUNT="${{ steps.detect.outputs.module_count || 1 }}"
           while IFS= read -r -d '' APK; do
+            MOD_PATH="${APK#./}"
+            MOD_NAME="${MOD_PATH%%/build/outputs/apk/*}"
+            MOD_SLUG="${MOD_NAME//\//-}"
             case "${APK}" in
               */outputs/apk/*debug*/*.apk)
-                cp "${APK}" build-artifacts/debug/
+                DEST_DIR="build-artifacts/debug"
+                if [[ "${MODULE_COUNT}" -gt 1 ]]; then DEST_DIR="${DEST_DIR}/${MOD_SLUG}"; fi
+                mkdir -p "${DEST_DIR}"
+                cp "${APK}" "${DEST_DIR}/"
                 bash scripts/ci-verify-apk.sh "${APK}"
                 DEBUG_COUNT=$((DEBUG_COUNT + 1))
                 ;;
               */outputs/apk/*release*/*.apk)
-                cp "${APK}" build-artifacts/release/
+                DEST_DIR="build-artifacts/release"
+                if [[ "${MODULE_COUNT}" -gt 1 ]]; then DEST_DIR="${DEST_DIR}/${MOD_SLUG}"; fi
+                mkdir -p "${DEST_DIR}"
+                cp "${APK}" "${DEST_DIR}/"
                 if [[ "${SIGN_MODE}" != "unsigned" ]]; then
                   bash scripts/ci-verify-apk.sh "${APK}"
                 else
@@ -192,8 +217,8 @@ jobs:
         if: ${{ success() && steps.collect.outputs.debug_count != '' && steps.collect.outputs.debug_count != '0' }}
         uses: actions/upload-artifact@v4
         with:
-          name: N-Manager-debug-v${{ steps.detect.outputs.version_name }}-b${{ steps.detect.outputs.version_code }}
-          path: build-artifacts/debug/*.apk
+          name: ${{ steps.detect.outputs.project_slug }}-debug-v${{ steps.detect.outputs.version_name }}-b${{ steps.detect.outputs.version_code }}
+          path: build-artifacts/debug/**/*.apk
           retention-days: 30
           if-no-files-found: error
 
@@ -201,8 +226,8 @@ jobs:
         if: ${{ success() && steps.collect.outputs.release_count != '' && steps.collect.outputs.release_count != '0' }}
         uses: actions/upload-artifact@v4
         with:
-          name: N-Manager-release-${{ env.MR_TK_SIGNING_MODE }}-v${{ steps.detect.outputs.version_name }}-b${{ steps.detect.outputs.version_code }}
-          path: build-artifacts/release/*.apk
+          name: ${{ steps.detect.outputs.project_slug }}-release-${{ env.MR_TK_SIGNING_MODE }}-v${{ steps.detect.outputs.version_name }}-b${{ steps.detect.outputs.version_code }}
+          path: build-artifacts/release/**/*.apk
           retention-days: 30
           if-no-files-found: error
 

@@ -91,6 +91,36 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
     val tools = remember {
         listOf(
             ToolCardSpec(
+                "n_cleaner",
+                "N Cleaner",
+                "Storage analyzer, duplicates, similar photos, junk & WhatsApp",
+                R.drawable.ic_n_documents
+            ) { viewModel.openViewer(ActiveViewer.NCleaner) },
+            ToolCardSpec(
+                "n_threat_scanner",
+                "N Threat Scanner",
+                "Local signature & heuristic APK/app scanner & quarantine",
+                R.drawable.ic_n_apk
+            ) { viewModel.openViewer(ActiveViewer.NThreatScanner()) },
+            ToolCardSpec(
+                "n_protection",
+                "N Protection Studio",
+                "APK analysis, asset encryption, DEX vault, R8 & signing",
+                R.drawable.ic_n_android
+            ) { viewModel.openViewer(ActiveViewer.AppProtectionStudio(com.niamo.nmanager.navigation.ProtectionMode.N_ENCRYPTION)) },
+            ToolCardSpec(
+                "n_games",
+                "N Games (10 Offline)",
+                "Tic Tac Toe, Snake, 2048, Minesweeper, Sudoku & more",
+                R.drawable.ic_n_compare
+            ) { viewModel.openViewer(ActiveViewer.NGamesHub) },
+            ToolCardSpec(
+                "n_music",
+                "N Music & Dynamic Island",
+                "Offline playlist player with Media3 & notification controls",
+                R.drawable.ic_n_pictures
+            ) { viewModel.openViewer(ActiveViewer.NMusicSettings) },
+            ToolCardSpec(
                 "installed_apps",
                 "Installed Apps",
                 "Extract APK, inspect splits, Manifest, DEX & certs",

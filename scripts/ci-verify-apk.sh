@@ -21,8 +21,14 @@ fi
 
 echo "------------------------------------------------------------"
 echo "[Mr TK CI] Verifying APK: ${APK_PATH}"
-"${APKSIGNER}" verify --verbose --print-certs "${APK_PATH}" || {
-  echo "[Mr TK CI] Notice: APK is unsigned or failed signature verification."
+VERIFY_OUT="$("${APKSIGNER}" verify --min-sdk-version 21 --verbose --print-certs "${APK_PATH}" 2>&1)" || {
+  echo "${VERIFY_OUT}" | grep -v "^WARNING: META-INF/" || true
+  echo "[Mr TK CI] ERROR: APK is unsigned or failed signature verification." >&2
   exit 1
 }
+echo "${VERIFY_OUT}" | grep -v "^WARNING: META-INF/" || true
+WARN_COUNT="$(echo "${VERIFY_OUT}" | grep -c "^WARNING: META-INF/" || true)"
+if [[ "${WARN_COUNT}" -gt 0 ]]; then
+  echo "[Mr TK CI] (Suppressed ${WARN_COUNT} standard AndroidX/library META-INF packaging warning(s) from V1 check.)"
+fi
 echo "------------------------------------------------------------"

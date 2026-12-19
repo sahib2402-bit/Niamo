@@ -92,6 +92,7 @@ import com.niamo.nmanager.apk.InstalledAppsEngine
 import com.niamo.nmanager.filesystem.FileChecksums
 import com.niamo.nmanager.filesystem.FileManagerRepository
 import com.niamo.nmanager.filesystem.HashAndCryptoUtils
+import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.navigation.TopSection
 import com.niamo.nmanager.ui.NManagerViewModel
@@ -639,7 +640,7 @@ private fun ExtractApkDialog(
                                         @Suppress("DEPRECATION")
                                         File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "NManager_APKs")
                                     } else {
-                                        File(viewModel.fileRepo.appWorkspaceDir, "ExtractedAPKs")
+                                        NManagerStorage.extractedApkDir(context)
                                     }
                                     val finalDir = if (items.size > 1) File(baseOutDir, baseLabel) else baseOutDir
                                     InstalledAppsEngine.extractApksToLocalDir(items, finalDir).collect { p ->

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
@@ -42,16 +43,21 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.WbSunny
@@ -81,6 +87,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -100,10 +107,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.niamo.nmanager.filesystem.FileManagerRepository
 import com.niamo.nmanager.navigation.ActiveViewer
+import com.niamo.nmanager.navigation.ProtectionMode
 import com.niamo.nmanager.navigation.TopSection
 import com.niamo.nmanager.settings.AppThemeMode
 import com.niamo.nmanager.ui.components.AppLockOverlay
+import com.niamo.nmanager.ui.components.DynamicIslandMusicBar
 import com.niamo.nmanager.ui.components.NManagerLogoImage
+import com.niamo.nmanager.ui.components.ProfileAvatarImage
 import com.niamo.nmanager.ui.components.SplashScreenOverlay
 import com.niamo.nmanager.ui.screens.ApkActionWorkspaceScreen
 import com.niamo.nmanager.ui.screens.ApkProjectsScreen
@@ -123,6 +133,10 @@ import com.niamo.nmanager.ui.screens.InstalledAppsScreen
 import com.niamo.nmanager.ui.screens.LocalTerminalScreen
 import com.niamo.nmanager.ui.screens.ManifestEditorScreen
 import com.niamo.nmanager.ui.screens.MediaViewerScreen
+import com.niamo.nmanager.ui.screens.NCleanerScreen
+import com.niamo.nmanager.ui.screens.NGamesHubScreen
+import com.niamo.nmanager.ui.screens.NMusicSettingsScreen
+import com.niamo.nmanager.ui.screens.NThreatScannerScreen
 import com.niamo.nmanager.ui.screens.NetworkManagerScreen
 import com.niamo.nmanager.ui.screens.OptimizeApkScreen
 import com.niamo.nmanager.ui.screens.RegexToolkitScreen
@@ -213,14 +227,18 @@ fun NManagerRoot(
         viewModel.getStorageSummaryText(currentPaneState.currentPath)
     }
 
-    val rootStats = remember {
-        viewModel.getVolumeStats("/")
+    val rootStats by produceState(initialValue = VolumeStorageStats(0L, 0L, 0L, 0)) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            viewModel.getVolumeStats("/")
+        }
     }
     val extStoragePath = remember {
         Environment.getExternalStorageDirectory()?.absolutePath ?: viewModel.fileRepo.appWorkspaceDir.absolutePath
     }
-    val extStats = remember(extStoragePath) {
-        viewModel.getVolumeStats(extStoragePath)
+    val extStats by produceState(initialValue = VolumeStorageStats(0L, 0L, 0L, 0), extStoragePath) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            viewModel.getVolumeStats(extStoragePath)
+        }
     }
 
     fun closeDrawerAndRun(block: () -> Unit) {
@@ -264,24 +282,25 @@ fun NManagerRoot(
                                 .padding(horizontal = 16.dp, vertical = 16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            NManagerLogoImage(
-                                logoId = settings.selectedLogoId,
-                                contentDescription = "N Manager app logo",
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(9.dp))
+                            ProfileAvatarImage(
+                                profileLogoPath = settings.profileLogoPath,
+                                fallbackLogoId = settings.selectedLogoId,
+                                contentDescription = "User profile logo",
+                                modifier = Modifier.size(40.dp)
                             )
-                            Spacer(Modifier.width(14.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    "N Manager",
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    settings.profileName.ifBlank { "N Manager User" },
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    "Niamo • Local Suite",
-                                    fontSize = 12.sp,
+                                    "N Manager • Local Suite",
+                                    fontSize = 11.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -369,6 +388,12 @@ fun NManagerRoot(
                                     testTagName = "drawer_downloads",
                                     onClick = { closeDrawerAndRun { viewModel.navigateToDownloads() } }
                                 )
+                                DrawerToolRow(
+                                    icon = Icons.Default.Folder,
+                                    label = "N Manager Folder",
+                                    testTagName = "drawer_nmanager_folder",
+                                    onClick = { closeDrawerAndRun { viewModel.navigateToNManagerFolder() } }
+                                )
                             }
                         }
 
@@ -382,6 +407,40 @@ fun NManagerRoot(
                         )
                         AnimatedVisibility(visible = toolsExpanded) {
                             Column(modifier = Modifier.fillMaxWidth()) {
+                                DrawerToolRow(
+                                    icon = Icons.Default.CleaningServices,
+                                    label = "N Cleaner",
+                                    testTagName = "drawer_n_cleaner",
+                                    onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NCleaner) } }
+                                )
+                                DrawerToolRow(
+                                    icon = Icons.Default.Security,
+                                    label = "N Threat Scanner",
+                                    testTagName = "drawer_n_scanner",
+                                    onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NThreatScanner()) } }
+                                )
+                                DrawerToolRow(
+                                    icon = Icons.Default.Shield,
+                                    label = "N Protection",
+                                    testTagName = "drawer_n_protection",
+                                    onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.AppProtectionStudio(ProtectionMode.N_ENCRYPTION)) } }
+                                )
+                                DrawerToolRow(
+                                    icon = Icons.Default.SportsEsports,
+                                    label = "N Games (10 Offline)",
+                                    testTagName = "drawer_n_games",
+                                    onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NGamesHub) } }
+                                )
+                                DrawerToolRow(
+                                    icon = Icons.Default.MusicNote,
+                                    label = "N Music",
+                                    testTagName = "drawer_n_music",
+                                    onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NMusicSettings) } }
+                                )
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
                                 DrawerToolRow(
                                     icon = Icons.Default.Delete,
                                     label = "Recycle Bin",
@@ -708,45 +767,55 @@ fun NManagerRoot(
                     }
                 }
             ) { innerPadding ->
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    when (val viewer = activeViewer) {
-                        is ActiveViewer.None -> {
-                            when (topSection) {
-                                TopSection.FILES -> FileManagerScreen(viewModel)
-                                TopSection.TOOLS -> ToolsHubScreen(viewModel)
-                                TopSection.WORKSPACE -> TextEditorScreen(viewModel)
-                                TopSection.SETTINGS -> SettingsScreen(viewModel)
+                    DynamicIslandMusicBar(
+                        enabled = settings.nMusicEnabled,
+                        onOpenPlaylist = { viewModel.openViewer(ActiveViewer.NMusicSettings) }
+                    )
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        when (val viewer = activeViewer) {
+                            is ActiveViewer.None -> {
+                                when (topSection) {
+                                    TopSection.FILES -> FileManagerScreen(viewModel)
+                                    TopSection.TOOLS -> ToolsHubScreen(viewModel)
+                                    TopSection.WORKSPACE -> TextEditorScreen(viewModel)
+                                    TopSection.SETTINGS -> SettingsScreen(viewModel)
+                                }
                             }
+                            is ActiveViewer.TextEditor -> TextEditorScreen(viewModel)
+                            is ActiveViewer.HexEditor -> HexEditorScreen(viewer.file, viewModel)
+                            is ActiveViewer.ArchiveViewer -> ArchiveScreen(viewer.file, viewModel)
+                            is ActiveViewer.ApkInspector -> ApkToolkitScreen(viewer.file, viewModel, viewer.initialTab)
+                            is ActiveViewer.DexAnalyzer -> DexSmaliScreen(viewer.file, viewModel, viewer.projectId, viewer.initialDexNames)
+                            is ActiveViewer.SqliteInspector -> SqliteEditorScreen(viewer.file, viewModel)
+                            is ActiveViewer.MediaViewer -> MediaViewerScreen(viewer.file, viewModel)
+                            is ActiveViewer.CompareTool -> CompareScreen(viewer.leftFile, viewer.rightFile, viewModel)
+                            is ActiveViewer.NetworkBrowser -> NetworkManagerScreen(viewModel)
+                            is ActiveViewer.RegexToolkit -> RegexToolkitScreen(viewModel)
+                            is ActiveViewer.LocalTerminal -> LocalTerminalScreen(viewModel)
+                            is ActiveViewer.ApkProjects -> ApkProjectsScreen(viewModel, viewer.initialProjectId, viewer.initialTab)
+                            is ActiveViewer.InstalledApps -> InstalledAppsScreen(viewModel)
+                            is ActiveViewer.ApkActionWorkspace -> ApkActionWorkspaceScreen(viewer.apkFile, viewer.installedPackageName, viewModel)
+                            is ActiveViewer.ManifestEditor -> ManifestEditorScreen(viewer.apkFile, viewer.projectId, viewModel)
+                            is ActiveViewer.SignatureViewer -> SignatureInfoScreen(viewer.apkFile, viewModel)
+                            is ActiveViewer.ApkSignerTool -> ApkSigningScreen(viewer.initialApkFile, viewModel)
+                            is ActiveViewer.CloneApkTool -> CloneApkScreen(viewer.apkFile, viewModel)
+                            is ActiveViewer.OptimizeApkTool -> OptimizeApkScreen(viewer.apkFile, viewModel)
+                            is ActiveViewer.EncryptedDexInspector -> EncryptedDexScreen(viewer.targetFile, viewModel)
+                            is ActiveViewer.AppIconStudio -> AppIconStudioScreen(viewModel)
+                            is ActiveViewer.ThemeStudio -> ThemeStudioScreen(viewModel)
+                            is ActiveViewer.CustomColorStudio -> CustomColorStudioScreen(viewModel)
+                            is ActiveViewer.SplashSettings -> SplashSettingsScreen(viewModel)
+                            is ActiveViewer.AppProtectionStudio -> AppProtectionStudioScreen(viewer.mode, viewer.initialApkFile, viewModel)
+                            is ActiveViewer.NCleaner -> NCleanerScreen(viewModel)
+                            is ActiveViewer.NThreatScanner -> NThreatScannerScreen(viewer.initialTargetFile, viewModel)
+                            is ActiveViewer.NGamesHub -> NGamesHubScreen(viewModel)
+                            is ActiveViewer.NMusicSettings -> NMusicSettingsScreen(viewModel)
                         }
-                        is ActiveViewer.TextEditor -> TextEditorScreen(viewModel)
-                        is ActiveViewer.HexEditor -> HexEditorScreen(viewer.file, viewModel)
-                        is ActiveViewer.ArchiveViewer -> ArchiveScreen(viewer.file, viewModel)
-                        is ActiveViewer.ApkInspector -> ApkToolkitScreen(viewer.file, viewModel, viewer.initialTab)
-                        is ActiveViewer.DexAnalyzer -> DexSmaliScreen(viewer.file, viewModel, viewer.projectId, viewer.initialDexNames)
-                        is ActiveViewer.SqliteInspector -> SqliteEditorScreen(viewer.file, viewModel)
-                        is ActiveViewer.MediaViewer -> MediaViewerScreen(viewer.file, viewModel)
-                        is ActiveViewer.CompareTool -> CompareScreen(viewer.leftFile, viewer.rightFile, viewModel)
-                        is ActiveViewer.NetworkBrowser -> NetworkManagerScreen(viewModel)
-                        is ActiveViewer.RegexToolkit -> RegexToolkitScreen(viewModel)
-                        is ActiveViewer.LocalTerminal -> LocalTerminalScreen(viewModel)
-                        is ActiveViewer.ApkProjects -> ApkProjectsScreen(viewModel, viewer.initialProjectId, viewer.initialTab)
-                        is ActiveViewer.InstalledApps -> InstalledAppsScreen(viewModel)
-                        is ActiveViewer.ApkActionWorkspace -> ApkActionWorkspaceScreen(viewer.apkFile, viewer.installedPackageName, viewModel)
-                        is ActiveViewer.ManifestEditor -> ManifestEditorScreen(viewer.apkFile, viewer.projectId, viewModel)
-                        is ActiveViewer.SignatureViewer -> SignatureInfoScreen(viewer.apkFile, viewModel)
-                        is ActiveViewer.ApkSignerTool -> ApkSigningScreen(viewer.initialApkFile, viewModel)
-                        is ActiveViewer.CloneApkTool -> CloneApkScreen(viewer.apkFile, viewModel)
-                        is ActiveViewer.OptimizeApkTool -> OptimizeApkScreen(viewer.apkFile, viewModel)
-                        is ActiveViewer.EncryptedDexInspector -> EncryptedDexScreen(viewer.targetFile, viewModel)
-                        is ActiveViewer.AppIconStudio -> AppIconStudioScreen(viewModel)
-                        is ActiveViewer.ThemeStudio -> ThemeStudioScreen(viewModel)
-                        is ActiveViewer.CustomColorStudio -> CustomColorStudioScreen(viewModel)
-                        is ActiveViewer.SplashSettings -> SplashSettingsScreen(viewModel)
-                        is ActiveViewer.AppProtectionStudio -> AppProtectionStudioScreen(viewer.mode, viewer.initialApkFile, viewModel)
                     }
                 }
             }
@@ -755,6 +824,8 @@ fun NManagerRoot(
         if (settings.appLockEnabled && settings.appLockPinHash.isNotBlank() && !isPinUnlocked) {
             AppLockOverlay(
                 expectedPinHash = settings.appLockPinHash,
+                fingerprintEnabled = settings.fingerprintUnlockEnabled,
+                faceEnabled = settings.faceUnlockEnabled,
                 onUnlocked = { isPinUnlocked = true }
             )
         }
@@ -859,13 +930,13 @@ private fun DrawerStorageItem(
                         .weight(1f)
                         .height(3.dp)
                         .clip(RoundedCornerShape(2.dp)),
-                    color = Color(0xFF4BA3FF),
+                    color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.outlineVariant
                 )
                 Text(
                     "${stats.usedPercent}%",
                     fontSize = 11.sp,
-                    color = Color(0xFF4BA3FF)
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
             Text(

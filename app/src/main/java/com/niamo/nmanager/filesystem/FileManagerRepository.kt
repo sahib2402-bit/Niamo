@@ -122,7 +122,8 @@ class FileManagerRepository(
         showHidden: Boolean,
         sortField: SortField,
         ascending: Boolean,
-        foldersFirst: Boolean
+        foldersFirst: Boolean,
+        includeFolderCounts: Boolean = false
     ): Result<List<FileEntry>> = withContext(Dispatchers.IO) {
         runCatching {
             val raw = if (isSaf) {
@@ -135,7 +136,7 @@ class FileManagerRepository(
                     ?: throw SecurityException("Cannot list contents of $pathOrUri (Android scoped restriction or missing permission).")
                 children.mapNotNull { file ->
                     if (!showHidden && (file.isHidden || file.name.startsWith("."))) return@mapNotNull null
-                    fileToEntry(file)
+                    fileToEntry(file, includeFolderCounts)
                 }
             }
             sortEntries(raw, sortField, ascending, foldersFirst)
@@ -170,10 +171,10 @@ class FileManagerRepository(
         }
     }
 
-    fun fileToEntry(file: File): FileEntry {
+    fun fileToEntry(file: File, includeFolderCounts: Boolean = false): FileEntry {
         val isDir = file.isDirectory
         val ext = if (isDir) "" else file.name.substringAfterLast('.', "")
-        val childrenCount = if (isDir && file.canRead()) file.list()?.size else null
+        val childrenCount = if (includeFolderCounts && isDir && file.canRead()) file.list()?.size else null
         return FileEntry(
             id = file.absolutePath,
             name = file.name,
@@ -329,6 +330,25 @@ class FileManagerRepository(
                     if (dest.exists()) throw IllegalStateException("Target name already exists")
                     if (!src.renameTo(dest)) throw IllegalStateException("Rename failed")
                     fileToEntry(dest)
+                }
+            }
+        }
+
+    suspend fun createSymlink(targetFile: File, linkFile: File): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (!targetFile.exists()) {
+                    throw IllegalStateException("Source does not exist: ${targetFile.name}")
+                }
+                if (linkFile.exists()) {
+                    throw IllegalStateException("Link target already exists: ${linkFile.name}")
+                }
+                try {
+                    android.system.Os.symlink(targetFile.absolutePath, linkFile.absolutePath)
+                } catch (e: android.system.ErrnoException) {
+                    throw IllegalStateException(
+                        "Symbolic links are not supported on this filesystem (${e.message ?: "EPERM/EACCES"}). Try internal app workspace or rooted storage."
+                    )
                 }
             }
         }

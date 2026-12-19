@@ -2,10 +2,13 @@ package com.niamo.nmanager.ui.screens
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,22 +33,34 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EnhancedEncryption
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MailOutline
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayCircleOutline
+import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -76,23 +91,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.niamo.nmanager.filesystem.FileManagerRepository
+import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.navigation.ProtectionMode
 import com.niamo.nmanager.permissions.StoragePermissionManager
 import com.niamo.nmanager.security.AppProtectionEngine
+import com.niamo.nmanager.security.BiometricAuthHelper
+import com.niamo.nmanager.security.BiometricModality
 import com.niamo.nmanager.security.PrivilegedAccessManager
 import com.niamo.nmanager.settings.IconStyle
+import com.niamo.nmanager.settings.LauncherIconBgStyle
 import com.niamo.nmanager.settings.LauncherIconCatalog
+import com.niamo.nmanager.settings.LauncherIconColorPreset
 import com.niamo.nmanager.settings.ListDensity
+import com.niamo.nmanager.settings.ProgressbarAnimationStyle
 import com.niamo.nmanager.settings.SettingsPreferencesRepository
 import com.niamo.nmanager.settings.SortField
+import com.niamo.nmanager.settings.StartupPathMode
 import com.niamo.nmanager.settings.ThemeCatalog
 import com.niamo.nmanager.ui.NManagerViewModel
 import com.niamo.nmanager.ui.components.NManagerLogoImage
+import com.niamo.nmanager.ui.components.ProfileAvatarImage
+import com.niamo.nmanager.ui.components.ProfileImageStorage
 import com.niamo.nmanager.ui.theme.JetBrainsMonoFamily
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -107,9 +134,40 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
 
     var showRootWarningDialog by remember { mutableStateOf(false) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
+    var activeBiometricSetup by remember { mutableStateOf<BiometricModality?>(null) }
     var showKeyRegistryDialog by remember { mutableStateOf(false) }
     var showDebugDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
+    var showLauncherIconDialog by remember { mutableStateOf(false) }
+    var showActionMenuLayoutDialog by remember { mutableStateOf(false) }
+    var showStartupPathsDialog by remember { mutableStateOf(false) }
+    var showRegexMakerDialog by remember { mutableStateOf(false) }
+    var showCurrentActivityDialog by remember { mutableStateOf(false) }
+    var showProgressAnimDialog by remember { mutableStateOf(false) }
+    var showProfileNameDialog by remember { mutableStateOf(false) }
+    var showProfileLogoChooser by remember { mutableStateOf(false) }
+    var infoDialogTitleAndBody by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val profileGalleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { ProfileImageStorage.saveFromUri(context, uri) }
+            res.onSuccess { path ->
+                viewModel.settingsRepo.update { it.copy(profileLogoPath = path) }
+                viewModel.showToast("Profile logo updated")
+            }.onFailure { viewModel.showToast("Logo error: ${it.message}") }
+        }
+    }
+    val profileDocPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { ProfileImageStorage.saveFromUri(context, uri) }
+            res.onSuccess { path ->
+                viewModel.settingsRepo.update { it.copy(profileLogoPath = path) }
+                viewModel.showToast("Profile logo updated")
+            }.onFailure { viewModel.showToast("Logo error: ${it.message}") }
+        }
+    }
 
     val activeThemeDef = remember(settings.selectedThemeId, settings.themeMode, settings.customThemes) {
         ThemeCatalog.resolveTheme(settings.selectedThemeId, settings.themeMode, settings.customThemes)
@@ -132,19 +190,77 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                NManagerLogoImage(
-                    logoId = settings.selectedLogoId,
-                    contentDescription = "Active N Manager logo",
-                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
+                ProfileAvatarImage(
+                    profileLogoPath = settings.profileLogoPath,
+                    fallbackLogoId = settings.selectedLogoId,
+                    contentDescription = "Active profile avatar",
+                    modifier = Modifier.size(44.dp)
                 )
                 Column {
-                    Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(settings.profileName.ifBlank { "Settings" }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
                         "${activeThemeDef.name} • Icon: $activeLogoLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
+
+        // 0. PROFILE & PERSONALIZATION
+        item {
+            SettingsCard(title = "Profile", icon = Icons.Default.Person) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    ProfileAvatarImage(
+                        profileLogoPath = settings.profileLogoPath,
+                        fallbackLogoId = settings.selectedLogoId,
+                        contentDescription = "Profile logo preview",
+                        modifier = Modifier.size(56.dp)
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            settings.profileName.ifBlank { "N Manager User" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            if (settings.profileLogoPath.isNotBlank()) "Custom logo saved locally" else "Using app default logo",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showProfileNameDialog = true },
+                        modifier = Modifier.weight(1f).testTag("settings_edit_profile_name_btn")
+                    ) { Text("Edit Name") }
+                    Button(
+                        onClick = { showProfileLogoChooser = true },
+                        modifier = Modifier.weight(1f).testTag("settings_select_profile_logo_btn")
+                    ) { Text("Select Logo") }
+                }
+                if (settings.profileLogoPath.isNotBlank()) {
+                    TextButton(onClick = {
+                        ProfileImageStorage.clearSavedLogo(context)
+                        scope.launch {
+                            viewModel.settingsRepo.update { it.copy(profileLogoPath = "") }
+                            viewModel.showToast("Profile logo reset to default")
+                        }
+                    }) { Text("Reset Logo") }
+                }
+                HorizontalDivider()
+                SettingsNavRow(
+                    icon = Icons.Default.MusicNote,
+                    title = "N Music & Dynamic Island",
+                    subtitle = if (settings.nMusicEnabled) "Enabled • Manage songs & playlist" else "Disabled",
+                    testTag = "settings_nmusic_row",
+                    onClick = { viewModel.openViewer(ActiveViewer.NMusicSettings) }
+                )
             }
         }
 
@@ -162,9 +278,33 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                 SettingsNavRow(
                     icon = Icons.Default.Apps,
                     title = "App Icon Studio",
-                    subtitle = "12 generated logo designs • Active: $activeLogoLabel",
+                    subtitle = "Default / Current + 12 generated designs • Active: $activeLogoLabel",
                     testTag = "settings_icon_studio",
                     onClick = { viewModel.openViewer(ActiveViewer.AppIconStudio) }
+                )
+                HorizontalDivider()
+                val bgStyleLabel = remember(settings.launcherIconBgStyle) {
+                    runCatching { LauncherIconBgStyle.valueOf(settings.launcherIconBgStyle).label }
+                        .getOrDefault(LauncherIconBgStyle.LIGHT.label)
+                }
+                val colorLabel = remember(settings.launcherIconColorId, settings.launcherIconFollowTheme) {
+                    if (settings.launcherIconFollowTheme) "Follow app theme"
+                    else LauncherIconColorPreset.entries.firstOrNull { it.id == settings.launcherIconColorId }?.label ?: "Violet"
+                }
+                SettingsNavRow(
+                    icon = Icons.Default.AutoAwesome,
+                    title = "Launcher icon",
+                    subtitle = "$bgStyleLabel • $colorLabel",
+                    testTag = "settings_launcher_icon",
+                    onClick = { showLauncherIconDialog = true }
+                )
+                HorizontalDivider()
+                SettingsNavRow(
+                    icon = Icons.Default.ViewList,
+                    title = "Action menu layout",
+                    subtitle = "Customize order of the 12-option 2-column long-press menu",
+                    testTag = "settings_action_menu_layout",
+                    onClick = { showActionMenuLayoutDialog = true }
                 )
                 HorizontalDivider()
                 SettingsNavRow(
@@ -196,6 +336,25 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                 SettingSwitchRow("Colorful Category Folder Icons", settings.colorfulFolderIcons) { checked ->
                     scope.launch { viewModel.settingsRepo.update { it.copy(colorfulFolderIcons = checked) } }
                 }
+            }
+        }
+
+        // 1b. STARTUP
+        item {
+            val leftLabel = remember(settings.leftStartupPathMode) {
+                runCatching { StartupPathMode.valueOf(settings.leftStartupPathMode).label }.getOrDefault(StartupPathMode.LAST_PATH.label)
+            }
+            val rightLabel = remember(settings.rightStartupPathMode) {
+                runCatching { StartupPathMode.valueOf(settings.rightStartupPathMode).label }.getOrDefault(StartupPathMode.LAST_PATH.label)
+            }
+            SettingsCard(title = "Startup", icon = Icons.Default.FolderOpen) {
+                SettingsNavRow(
+                    icon = Icons.Default.FolderOpen,
+                    title = "Startup paths window",
+                    subtitle = "Left: $leftLabel • Right: $rightLabel",
+                    testTag = "settings_startup_paths",
+                    onClick = { showStartupPathsDialog = true }
+                )
             }
         }
 
@@ -232,6 +391,55 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                     subtitle = "View non-secret salts & SHA-256 key fingerprints",
                     testTag = "settings_key_registry",
                     onClick = { showKeyRegistryDialog = true }
+                )
+            }
+        }
+
+        // 2b. ADVANCED TOOLS
+        item {
+            val progAnimLabel = remember(settings.progressbarAnimationStyle) {
+                runCatching { ProgressbarAnimationStyle.valueOf(settings.progressbarAnimationStyle).label }
+                    .getOrDefault(ProgressbarAnimationStyle.PULSE.label)
+            }
+            SettingsCard(title = "Advanced Tools", icon = Icons.Default.Layers) {
+                SettingsNavRow(
+                    icon = Icons.Default.Lock,
+                    title = "APK Protection",
+                    subtitle = "Advanced protection for APK DEX classes",
+                    testTag = "settings_adv_apk_protection",
+                    onClick = { viewModel.openViewer(ActiveViewer.AppProtectionStudio(ProtectionMode.DEX_ENCRYPTION)) }
+                )
+                HorizontalDivider()
+                SettingsNavRow(
+                    icon = Icons.Default.Code,
+                    title = "Regex Smali Maker",
+                    subtitle = "Create and manage custom Regex Smali methods",
+                    testTag = "settings_adv_regex_maker",
+                    onClick = { showRegexMakerDialog = true }
+                )
+                HorizontalDivider()
+                SettingsNavRow(
+                    icon = Icons.Default.Visibility,
+                    title = "Current Activity View",
+                    subtitle = "View the running Activity and available Activity classes",
+                    testTag = "settings_adv_current_activity",
+                    onClick = { showCurrentActivityDialog = true }
+                )
+                HorizontalDivider()
+                SettingsNavRow(
+                    icon = Icons.Default.EnhancedEncryption,
+                    title = "Resource Confusion",
+                    subtitle = "Advanced protection for APK resource files",
+                    testTag = "settings_adv_resource_confusion",
+                    onClick = { viewModel.openViewer(ActiveViewer.AppProtectionStudio(ProtectionMode.ASSETS_ENCRYPTION)) }
+                )
+                HorizontalDivider()
+                SettingsNavRow(
+                    icon = Icons.Default.Tune,
+                    title = "Progressbar Animation",
+                    subtitle = progAnimLabel,
+                    testTag = "settings_adv_progressbar_anim",
+                    onClick = { showProgressAnimDialog = true }
                 )
             }
         }
@@ -341,6 +549,12 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
 
         // 5. SECURITY
         item {
+            val fpCapability = remember(context) {
+                BiometricAuthHelper.checkCapability(context, BiometricModality.FINGERPRINT)
+            }
+            val faceCapability = remember(context) {
+                BiometricAuthHelper.checkCapability(context, BiometricModality.FACE)
+            }
             SettingsCard(title = "Security", icon = Icons.Default.Security) {
                 SettingSwitchRow("App Lock (Local PIN)", settings.appLockEnabled) { checked ->
                     if (checked) {
@@ -354,23 +568,105 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showPinSetupDialog = true }) {
-                        Text(if (settings.appLockPinHash.isBlank()) "Set PIN" else "Change PIN")
+                    OutlinedButton(
+                        onClick = { showPinSetupDialog = true },
+                        modifier = Modifier.testTag("settings_pin_setup_btn")
+                    ) {
+                        Text(if (settings.appLockPinHash.isBlank()) "Set PIN (3-Step)" else "Change PIN (3-Step)")
                     }
                     if (settings.appLockPinHash.isNotBlank()) {
                         TextButton(onClick = {
                             scope.launch {
-                                viewModel.settingsRepo.update { it.copy(appLockEnabled = false, appLockPinHash = "") }
-                                viewModel.showToast("App Lock PIN removed")
+                                viewModel.settingsRepo.update {
+                                    it.copy(
+                                        appLockEnabled = false,
+                                        appLockPinHash = "",
+                                        fingerprintUnlockEnabled = false,
+                                        fingerprintConfirmedSteps = 0,
+                                        faceUnlockEnabled = false,
+                                        faceConfirmedSteps = 0
+                                    )
+                                }
+                                viewModel.showToast("App Lock PIN and biometrics disabled")
                             }
                         }) { Text("Remove PIN") }
+                    }
+                }
+                HorizontalDivider()
+                SettingSwitchRow("Fingerprint Unlock", settings.fingerprintUnlockEnabled) { checked ->
+                    if (checked) {
+                        if (settings.appLockPinHash.isBlank()) {
+                            viewModel.showToast("Set a 3-step PIN first before enabling Fingerprint Unlock.")
+                            showPinSetupDialog = true
+                        } else {
+                            activeBiometricSetup = BiometricModality.FINGERPRINT
+                        }
+                    } else {
+                        scope.launch {
+                            viewModel.settingsRepo.update {
+                                it.copy(fingerprintUnlockEnabled = false, fingerprintConfirmedSteps = 0)
+                            }
+                        }
+                    }
+                }
+                Text(
+                    if (settings.fingerprintUnlockEnabled) {
+                        "Verified (${settings.fingerprintConfirmedSteps}/3 confirmation scans) • ${fpCapability.statusMessage}"
+                    } else {
+                        fpCapability.statusMessage
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                HorizontalDivider()
+                SettingSwitchRow("Face Unlock", settings.faceUnlockEnabled) { checked ->
+                    if (checked) {
+                        if (settings.appLockPinHash.isBlank()) {
+                            viewModel.showToast("Set a 3-step PIN first before enabling Face Unlock.")
+                            showPinSetupDialog = true
+                        } else {
+                            activeBiometricSetup = BiometricModality.FACE
+                        }
+                    } else {
+                        scope.launch {
+                            viewModel.settingsRepo.update {
+                                it.copy(faceUnlockEnabled = false, faceConfirmedSteps = 0)
+                            }
+                        }
+                    }
+                }
+                Text(
+                    if (settings.faceUnlockEnabled) {
+                        "Verified (${settings.faceConfirmedSteps}/3 confirmation scans) • ${faceCapability.statusMessage}"
+                    } else {
+                        faceCapability.statusMessage
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { activeBiometricSetup = BiometricModality.FINGERPRINT },
+                        modifier = Modifier.testTag("settings_fp_enroll_btn")
+                    ) {
+                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Fingerprint")
+                    }
+                    OutlinedButton(
+                        onClick = { activeBiometricSetup = BiometricModality.FACE },
+                        modifier = Modifier.testTag("settings_face_enroll_btn")
+                    ) {
+                        Icon(Icons.Default.Face, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Face")
                     }
                 }
                 SettingSwitchRow("Privacy: Hide in Recents (FLAG_SECURE)", settings.hideInRecents) { checked ->
                     scope.launch { viewModel.settingsRepo.update { it.copy(hideInRecents = checked) } }
                 }
                 Text(
-                    "PINs are stored locally as salted SHA-256 hashes inside DataStore. Protection keys derive AES-256-GCM keys via PBKDF2WithHmacSHA256; plaintext passphrases are never persisted.",
+                    "PINs are stored locally as salted SHA-256 hashes inside DataStore. Fingerprint and Face unlock use Android BiometricPrompt — N Manager never stores raw biometric images or templates.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -434,9 +730,11 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                 Button(onClick = {
                     scope.launch {
                         val json = viewModel.settingsRepo.exportSettingsJson(settings)
-                        val out = File(viewModel.fileRepo.appWorkspaceDir, "nmanager_settings_backup.json")
-                        out.writeText(json)
-                        viewModel.showToast("Exported backup to Workspace: ${out.name}")
+                        val out = withContext(Dispatchers.IO) {
+                            val dir = NManagerStorage.backupsDir(context)
+                            File(dir, "nmanager_settings_backup.json").also { it.writeText(json) }
+                        }
+                        viewModel.showToast("Exported backup to ${NManagerStorage.displayPath(context, NManagerStorage.Subfolder.BACKUPS)}/${out.name}")
                     }
                 }) {
                     Icon(Icons.Default.Backup, contentDescription = null)
@@ -453,11 +751,99 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                 Text("Package: com.niamo.nmanager • v1.0.0", fontFamily = JetBrainsMonoFamily, style = MaterialTheme.typography.labelSmall)
                 HorizontalDivider()
                 SettingsNavRow(
+                    icon = Icons.Default.SystemUpdate,
+                    title = "Check for updates",
+                    subtitle = "Current installed version: v1.0.0 (offline check)",
+                    testTag = "settings_check_updates",
+                    onClick = {
+                        infoDialogTitleAndBody = "Check for updates" to
+                            "N Manager v1.0.0 (com.niamo.nmanager)\n\n" +
+                            "You are running the latest bundled build. N Manager operates offline-first without background telemetry."
+                    }
+                )
+                HorizontalDivider()
+                SettingsNavRow(
+                    icon = Icons.Default.Policy,
+                    title = "Privacy policy",
+                    subtitle = "Offline-first storage & biometric privacy",
+                    testTag = "settings_privacy_policy",
+                    onClick = {
+                        infoDialogTitleAndBody = "Privacy Policy" to
+                            "N Manager is an offline-first utility. All files, bookmarks, editor history, and preferences stay strictly on your device.\n\n" +
+                            "• PINs are stored only as salted SHA-256 hashes inside local DataStore.\n" +
+                            "• Fingerprint and Face unlock use Android BiometricPrompt — N Manager never captures, uploads, or stores raw biometric images or templates.\n" +
+                            "• Diagnostic reports are generated locally only when you tap Contact support."
+                    }
+                )
+                HorizontalDivider()
+                SettingsNavRow(
+                    icon = Icons.Default.Description,
+                    title = "Terms of service",
+                    subtitle = "Authorized use guidelines",
+                    testTag = "settings_terms_of_service",
+                    onClick = {
+                        infoDialogTitleAndBody = "Terms of Service" to
+                            "Use N Manager only to manage, inspect, back up, edit, and sign files and Android packages that you own or are explicitly authorized to modify.\n\n" +
+                            "Modifying protected third-party software without authorization may violate applicable laws or app store terms."
+                    }
+                )
+                HorizontalDivider()
+                SettingsNavRow(
                     icon = Icons.Default.Gavel,
-                    title = "Open Source Licenses",
+                    title = "Open source licenses",
                     subtitle = "AndroidX, Compose, Room, DataStore, apksig, smali & Shizuku",
                     testTag = "settings_licenses",
                     onClick = { showLicensesDialog = true }
+                )
+                HorizontalDivider()
+                SettingsNavRow(
+                    icon = Icons.Default.MailOutline,
+                    title = "Contact support",
+                    subtitle = "sahibpro032@gmail.com • Save diagnostic summary",
+                    testTag = "settings_contact_support",
+                    onClick = {
+                        scope.launch {
+                            val reportText = buildString {
+                                appendLine("N Manager Diagnostic Summary")
+                                appendLine("Version: 1.0.0 (com.niamo.nmanager)")
+                                appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                                appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                                appendLine("Active Theme: ${settings.selectedThemeId}")
+                                appendLine("Active Logo: ${settings.selectedLogoId}")
+                                appendLine("All Files Access: ${perms.hasAllFilesAccess}")
+                            }
+                            val savedFile = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    File(NManagerStorage.logsDir(context), "diagnostic_report.txt").apply {
+                                        writeText(reportText)
+                                    }
+                                }.getOrNull()
+                            }
+                            val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                data = Uri.parse("mailto:sahibpro032@gmail.com")
+                                putExtra(Intent.EXTRA_SUBJECT, "N Manager v1.0.0 Support")
+                                putExtra(Intent.EXTRA_TEXT, reportText)
+                            }
+                            runCatching { context.startActivity(emailIntent) }.onFailure {
+                                val pathMsg = savedFile?.absolutePath ?: "logs/diagnostic_report.txt"
+                                viewModel.showToast("Saved diagnostic report to $pathMsg")
+                            }
+                        }
+                    }
+                )
+                HorizontalDivider()
+                SettingsNavRow(
+                    icon = Icons.Default.Info,
+                    title = "About N Manager",
+                    subtitle = "Developed by Niamo • Package info",
+                    testTag = "settings_about_app",
+                    onClick = {
+                        infoDialogTitleAndBody = "About N Manager" to
+                            "N Manager v1.0.0\n" +
+                            "Package: com.niamo.nmanager\n" +
+                            "Developed by Niamo.\n\n" +
+                            "Offline-first dual-pane file manager, archive manager, code editor, hex editor, SQLite inspector, and authorized APK/DEX/ARSC analysis studio."
+                    }
                 )
             }
         }
@@ -483,51 +869,245 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
     }
 
     if (showPinSetupDialog) {
-        var newPin by remember { mutableStateOf("") }
+        var step by remember { mutableStateOf(1) }
+        var firstPin by remember { mutableStateOf("") }
         var confirmPin by remember { mutableStateOf("") }
+        var reenterPin by remember { mutableStateOf("") }
         var pinError by remember { mutableStateOf<String?>(null) }
+
+        val stepTitle = when (step) {
+            1 -> "Step 1 of 3 — Set PIN"
+            2 -> "Step 2 of 3 — Confirm PIN"
+            else -> "Step 3 of 3 — Re-enter PIN"
+        }
+        val activeValue = when (step) {
+            1 -> firstPin
+            2 -> confirmPin
+            else -> reenterPin
+        }
+
         AlertDialog(
             onDismissRequest = { showPinSetupDialog = false },
-            title = { Text("Configure App Lock PIN") },
+            title = { Text(stepTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = newPin,
-                        onValueChange = { newPin = it.filter(Char::isDigit).take(8); pinError = null },
-                        label = { Text("New PIN (4-8 digits)") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
+                    Text(
+                        when (step) {
+                            1 -> "Choose a 4–8 digit PIN to protect N Manager."
+                            2 -> "Confirm the PIN you just entered."
+                            else -> "Re-enter your PIN one final time to activate App Lock."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
-                        value = confirmPin,
-                        onValueChange = { confirmPin = it.filter(Char::isDigit).take(8); pinError = null },
-                        label = { Text("Confirm PIN") },
+                        value = activeValue,
+                        onValueChange = { raw ->
+                            val clean = raw.filter(Char::isDigit).take(8)
+                            when (step) {
+                                1 -> firstPin = clean
+                                2 -> confirmPin = clean
+                                else -> reenterPin = clean
+                            }
+                            pinError = null
+                        },
+                        label = { Text(if (step == 1) "New PIN (4-8 digits)" else if (step == 2) "Confirm PIN" else "Re-enter PIN") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         isError = pinError != null,
-                        supportingText = pinError?.let { { Text(it) } }
+                        supportingText = pinError?.let { { Text(it) } },
+                        modifier = Modifier.fillMaxWidth().testTag("pin_setup_input")
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    when {
-                        newPin.length < 4 -> pinError = "Enter at least 4 digits."
-                        newPin != confirmPin -> pinError = "PINs do not match."
-                        else -> {
-                            val hash = SettingsPreferencesRepository.hashPin(newPin)
-                            scope.launch {
-                                viewModel.settingsRepo.update { it.copy(appLockEnabled = true, appLockPinHash = hash) }
-                                viewModel.showToast("App Lock PIN enabled")
+                Button(
+                    onClick = {
+                        when (step) {
+                            1 -> {
+                                if (firstPin.length < 4) pinError = "Enter at least 4 digits."
+                                else {
+                                    step = 2
+                                    pinError = null
+                                }
                             }
-                            showPinSetupDialog = false
+                            2 -> {
+                                if (confirmPin != firstPin) {
+                                    pinError = "Confirmation PIN does not match."
+                                    confirmPin = ""
+                                } else {
+                                    step = 3
+                                    pinError = null
+                                }
+                            }
+                            else -> {
+                                if (reenterPin != firstPin) {
+                                    pinError = "Re-entered PIN does not match."
+                                    reenterPin = ""
+                                } else {
+                                    val hash = SettingsPreferencesRepository.hashPin(firstPin)
+                                    scope.launch {
+                                        viewModel.settingsRepo.update { it.copy(appLockEnabled = true, appLockPinHash = hash) }
+                                        viewModel.showToast("3-step App Lock PIN enabled")
+                                    }
+                                    showPinSetupDialog = false
+                                }
+                            }
                         }
-                    }
-                }) { Text("Save PIN") }
+                    },
+                    modifier = Modifier.testTag("pin_setup_next_btn")
+                ) {
+                    Text(if (step < 3) "Next" else "Activate PIN")
+                }
             },
-            dismissButton = { TextButton(onClick = { showPinSetupDialog = false }) { Text("Cancel") } }
+            dismissButton = {
+                TextButton(onClick = {
+                    if (step > 1) {
+                        step -= 1
+                        pinError = null
+                    } else {
+                        showPinSetupDialog = false
+                    }
+                }) { Text(if (step > 1) "Back" else "Cancel") }
+            }
+        )
+    }
+
+    activeBiometricSetup?.let { modality ->
+        var completedSteps by remember(modality) { mutableStateOf(0) }
+        var bioError by remember(modality) { mutableStateOf<String?>(null) }
+        val capability = remember(context, modality) { BiometricAuthHelper.checkCapability(context, modality) }
+        val activity = context as? FragmentActivity
+        val stepLabels = if (modality == BiometricModality.FACE) {
+            listOf(
+                "1. First face enrollment verification",
+                "2. Second confirmation scan",
+                "3. Third re-confirmation scan"
+            )
+        } else {
+            listOf(
+                "1. First fingerprint scan",
+                "2. Second confirmation scan",
+                "3. Third re-confirmation scan"
+            )
+        }
+
+        AlertDialog(
+            onDismissRequest = { activeBiometricSetup = null },
+            icon = {
+                Icon(
+                    if (modality == BiometricModality.FACE) Icons.Default.Face else Icons.Default.Fingerprint,
+                    contentDescription = modality.label
+                )
+            },
+            title = { Text("${modality.label} Unlock — 3-Step Verification") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(capability.statusMessage, style = MaterialTheme.typography.bodySmall)
+                    stepLabels.forEachIndexed { idx, label ->
+                        val done = idx < completedSteps
+                        Text(
+                            text = if (done) "✓ $label" else "○ $label",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (idx == completedSteps) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        "Progress: $completedSteps / ${BiometricAuthHelper.REQUIRED_CONFIRMATION_STEPS} verified",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (bioError != null) {
+                        Text(bioError!!, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    Text(
+                        "Verification runs strictly through Android BiometricPrompt. N Manager does not capture or save face images or biometric templates.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                if (capability.canPrompt && activity != null) {
+                    Button(
+                        onClick = {
+                            if (completedSteps >= BiometricAuthHelper.REQUIRED_CONFIRMATION_STEPS) {
+                                scope.launch {
+                                    viewModel.settingsRepo.update {
+                                        if (modality == BiometricModality.FACE) {
+                                            it.copy(
+                                                appLockEnabled = true,
+                                                faceUnlockEnabled = true,
+                                                faceConfirmedSteps = 3
+                                            )
+                                        } else {
+                                            it.copy(
+                                                appLockEnabled = true,
+                                                fingerprintUnlockEnabled = true,
+                                                fingerprintConfirmedSteps = 3
+                                            )
+                                        }
+                                    }
+                                    viewModel.showToast("${modality.label} Unlock enabled (3/3 confirmed)")
+                                }
+                                activeBiometricSetup = null
+                            } else {
+                                val nextStep = completedSteps + 1
+                                BiometricAuthHelper.promptAuthenticate(
+                                    activity = activity,
+                                    title = "${modality.label} Confirmation ($nextStep/3)",
+                                    subtitle = stepLabels[completedSteps],
+                                    negativeButtonText = "Cancel",
+                                    onSuccess = {
+                                        completedSteps = nextStep
+                                        bioError = null
+                                        if (nextStep >= BiometricAuthHelper.REQUIRED_CONFIRMATION_STEPS) {
+                                            scope.launch {
+                                                viewModel.settingsRepo.update {
+                                                    if (modality == BiometricModality.FACE) {
+                                                        it.copy(
+                                                            appLockEnabled = true,
+                                                            faceUnlockEnabled = true,
+                                                            faceConfirmedSteps = 3
+                                                        )
+                                                    } else {
+                                                        it.copy(
+                                                            appLockEnabled = true,
+                                                            fingerprintUnlockEnabled = true,
+                                                            fingerprintConfirmedSteps = 3
+                                                        )
+                                                    }
+                                                }
+                                                viewModel.showToast("${modality.label} Unlock enabled (3/3 confirmed)")
+                                            }
+                                            activeBiometricSetup = null
+                                        }
+                                    },
+                                    onError = { msg -> bioError = msg }
+                                )
+                            }
+                        },
+                        modifier = Modifier.testTag("biometric_verify_step_btn")
+                    ) {
+                        Text(
+                            if (completedSteps >= BiometricAuthHelper.REQUIRED_CONFIRMATION_STEPS) "Done"
+                            else "Scan Step ${completedSteps + 1} of 3"
+                        )
+                    }
+                } else {
+                    Button(onClick = {
+                        runCatching { context.startActivity(BiometricAuthHelper.buildEnrollIntent()) }
+                            .onFailure { viewModel.showToast("Open Android Security Settings to enroll biometrics.") }
+                    }) {
+                        Text("Open Android Settings")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { activeBiometricSetup = null }) { Text("Cancel") }
+            }
         )
     }
 
@@ -601,6 +1181,173 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                 }
             },
             confirmButton = { TextButton(onClick = { showLicensesDialog = false }) { Text("Close") } }
+        )
+    }
+
+    if (showLauncherIconDialog) {
+        LauncherIconCustomizerDialog(
+            initialBgStyle = settings.launcherIconBgStyle,
+            initialColorId = settings.launcherIconColorId,
+            initialFollowTheme = settings.launcherIconFollowTheme,
+            onDismiss = { showLauncherIconDialog = false },
+            onOpenFullStudio = { viewModel.openViewer(ActiveViewer.AppIconStudio) },
+            onConfirm = { bgStyle, colorId, followTheme ->
+                showLauncherIconDialog = false
+                scope.launch {
+                    viewModel.settingsRepo.update {
+                        it.copy(
+                            launcherIconBgStyle = bgStyle,
+                            launcherIconColorId = colorId,
+                            launcherIconFollowTheme = followTheme
+                        )
+                    }
+                    viewModel.showToast("Launcher icon style saved")
+                }
+            }
+        )
+    }
+
+    if (showActionMenuLayoutDialog) {
+        ActionMenuLayoutDialog(
+            initialOrderCsv = settings.actionMenuOrderCsv,
+            onDismiss = { showActionMenuLayoutDialog = false },
+            onSave = { csv ->
+                showActionMenuLayoutDialog = false
+                scope.launch {
+                    viewModel.settingsRepo.update { it.copy(actionMenuOrderCsv = csv) }
+                    viewModel.showToast("Action menu layout updated")
+                }
+            }
+        )
+    }
+
+    if (showStartupPathsDialog) {
+        StartupPathsDialog(
+            leftModeName = settings.leftStartupPathMode,
+            rightModeName = settings.rightStartupPathMode,
+            onDismiss = { showStartupPathsDialog = false },
+            onSave = { leftMode, rightMode ->
+                showStartupPathsDialog = false
+                scope.launch {
+                    viewModel.settingsRepo.update {
+                        it.copy(
+                            leftStartupPathMode = leftMode,
+                            rightStartupPathMode = rightMode
+                        )
+                    }
+                    viewModel.showToast("Startup paths updated")
+                }
+            }
+        )
+    }
+
+    if (showRegexMakerDialog) {
+        RegexSmaliMakerDialog(
+            initialJson = settings.regexSmaliSnippetsJson,
+            onDismiss = { showRegexMakerDialog = false },
+            onSaveJson = { json ->
+                showRegexMakerDialog = false
+                scope.launch {
+                    viewModel.settingsRepo.update { it.copy(regexSmaliSnippetsJson = json) }
+                    viewModel.showToast("Regex Smali snippets saved")
+                }
+            }
+        )
+    }
+
+    if (showCurrentActivityDialog) {
+        CurrentActivityViewDialog(onDismiss = { showCurrentActivityDialog = false })
+    }
+
+    if (showProgressAnimDialog) {
+        ProgressbarAnimationDialog(
+            currentStyleName = settings.progressbarAnimationStyle,
+            onDismiss = { showProgressAnimDialog = false },
+            onSelect = { styleName ->
+                showProgressAnimDialog = false
+                scope.launch {
+                    viewModel.settingsRepo.update { it.copy(progressbarAnimationStyle = styleName) }
+                    viewModel.showToast("Progressbar animation updated")
+                }
+            }
+        )
+    }
+
+    infoDialogTitleAndBody?.let { (title, body) ->
+        SimplePolicyInfoDialog(
+            title = title,
+            body = body,
+            onDismiss = { infoDialogTitleAndBody = null }
+        )
+    }
+
+    if (showProfileNameDialog) {
+        var nameInput by remember { mutableStateOf(settings.profileName) }
+        AlertDialog(
+            onDismissRequest = { showProfileNameDialog = false },
+            title = { Text("Profile Name") },
+            text = {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it.take(32) },
+                    label = { Text("Display name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("profile_name_input")
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val clean = nameInput.trim().ifBlank { "N Manager User" }
+                    showProfileNameDialog = false
+                    scope.launch {
+                        viewModel.settingsRepo.update { it.copy(profileName = clean) }
+                        viewModel.showToast("Profile name saved")
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        showProfileNameDialog = false
+                        scope.launch {
+                            viewModel.settingsRepo.update { it.copy(profileName = "N Manager User") }
+                            viewModel.showToast("Profile name reset")
+                        }
+                    }) { Text("Reset") }
+                    TextButton(onClick = { showProfileNameDialog = false }) { Text("Cancel") }
+                }
+            }
+        )
+    }
+
+    if (showProfileLogoChooser) {
+        AlertDialog(
+            onDismissRequest = { showProfileLogoChooser = false },
+            title = { Text("Select Profile Logo") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Choose a photo from your Gallery or pick an image file.", style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        onClick = {
+                            showProfileLogoChooser = false
+                            profileGalleryPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Choose from Gallery") }
+                    OutlinedButton(
+                        onClick = {
+                            showProfileLogoChooser = false
+                            profileDocPicker.launch(arrayOf("image/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Choose with File Picker") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showProfileLogoChooser = false }) { Text("Close") }
+            }
         )
     }
 }

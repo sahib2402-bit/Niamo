@@ -2,6 +2,8 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -55,7 +57,7 @@ class NManagerApkWorkflowTests {
         composeRule.setContent { NManagerRoot() }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("N Manager").assertExists()
+        composeRule.onAllNodesWithText("N Manager").onFirst().assertExists()
         composeRule.onNodeWithTag("drawer_menu_btn").assertExists()
         composeRule.onNodeWithTag("toolbar_search_btn").assertExists()
         composeRule.onNodeWithTag("toolbar_more_btn").assertExists()

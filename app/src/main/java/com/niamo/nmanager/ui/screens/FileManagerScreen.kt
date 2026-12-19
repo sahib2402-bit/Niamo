@@ -52,14 +52,18 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestoreFromTrash
@@ -67,6 +71,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -111,17 +116,22 @@ import com.example.R
 import com.niamo.nmanager.filesystem.ClipboardMode
 import com.niamo.nmanager.filesystem.FileEntry
 import com.niamo.nmanager.filesystem.FileManagerRepository
+import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.permissions.StoragePermissionManager
+import com.niamo.nmanager.settings.SettingsPreferencesRepository
 import com.niamo.nmanager.settings.SortField
 import com.niamo.nmanager.ui.FileSubTab
 import com.niamo.nmanager.ui.NManagerViewModel
 import com.niamo.nmanager.ui.PaneSide
 import com.niamo.nmanager.ui.PaneState
+import com.niamo.nmanager.ui.components.GridMenuAction
 import com.niamo.nmanager.ui.components.MtApkMetadataDialog
 import com.niamo.nmanager.ui.components.MtEntryIcon
 import com.niamo.nmanager.ui.components.MtMultiDexDialog
 import com.niamo.nmanager.ui.components.NEntryIcon
+import com.niamo.nmanager.ui.components.OpenWithChooserDialog
+import com.niamo.nmanager.ui.components.TwoColumnActionMenuDialog
 import com.niamo.nmanager.ui.theme.JetBrainsMonoFamily
 import com.niamo.nmanager.ui.theme.LocalNManagerColors
 import kotlinx.coroutines.Dispatchers
@@ -603,6 +613,7 @@ private fun MtFilePaneColumn(
 
     var searchInput by remember(paneState.side) { mutableStateOf(paneState.searchQuery) }
     var contextEntry by remember { mutableStateOf<FileEntry?>(null) }
+    var openWithEntry by remember { mutableStateOf<FileEntry?>(null) }
 
     val displayedEntries = paneState.searchResults ?: paneState.entries
     val selectedEntries = remember(displayedEntries, paneState.selectedIds) {
@@ -767,7 +778,7 @@ private fun MtFilePaneColumn(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_n_folder_base),
                                     contentDescription = "Parent Directory",
-                                    tint = Color(0xFF9E9E9E),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(30.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -823,127 +834,135 @@ private fun MtFilePaneColumn(
     contextEntry?.let { entry ->
         val isInsideApk = paneState.apkBrowse != null
         val isApk = !entry.isDirectory && entry.extension.equals("apk", ignoreCase = true)
+        val isArchive = !entry.isDirectory && entry.extension.lowercase() in setOf("zip", "7z", "tar", "gz", "bz2", "xz", "rar", "jar", "apk", "apks", "xapk")
         val entryFile = if (!entry.isSafDocument && !isInsideApk) File(entry.path) else null
-        ModalBottomSheet(onDismissRequest = { contextEntry = null }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(entry.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    if (entry.isDirectory) "Directory • ${entry.path}" else "${FileManagerRepository.formatSize(entry.sizeBytes)} • ${entry.path}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(6.dp))
-                HorizontalDivider()
+        val copyArrow = if (paneState.side == PaneSide.RIGHT) "<- Copy" else "Copy ->"
+        val moveArrow = if (paneState.side == PaneSide.RIGHT) "<- Move" else "Move ->"
+        val linkArrow = if (paneState.side == PaneSide.RIGHT) "<- Link" else "Link ->"
 
-                val actions = mutableListOf<Pair<String, () -> Unit>>()
-                if (isInsideApk) {
-                    actions += "Open" to {
-                        contextEntry = null
-                        handleEntryClick(paneState, entry, viewModel, onOpenApk, onShowMultiDex)
-                    }
-                    if (!entry.isDirectory && paneState.apkBrowse != null) {
-                        actions += "Extract Entry to Workspace" to {
-                            val apkFile = paneState.apkBrowse.apkFile
-                            contextEntry = null
-                            viewModel.openApkZipEntry(apkFile, entry) { allDex, tapped ->
-                                onShowMultiDex(apkFile, allDex, tapped)
-                            }
+        if (isInsideApk && paneState.apkBrowse != null) {
+            val apkFile = paneState.apkBrowse.apkFile
+            val apkActions = buildList {
+                add(GridMenuAction("open", "Open", Icons.Default.FolderOpen) {
+                    handleEntryClick(paneState, entry, viewModel, onOpenApk, onShowMultiDex)
+                })
+                if (!entry.isDirectory) {
+                    add(GridMenuAction("extract", "Extract", Icons.Default.Unarchive) {
+                        viewModel.openApkZipEntry(apkFile, entry) { allDex, tapped ->
+                            onShowMultiDex(apkFile, allDex, tapped)
                         }
-                    }
-                } else {
-                    actions += (if (isApk) "APK Info Modal" else "Open") to {
-                        contextEntry = null
-                        handleEntryClick(paneState, entry, viewModel, onOpenApk, onShowMultiDex)
-                    }
-                    if (isApk && entryFile != null) {
-                        actions += "View Contents in Pane" to {
-                            contextEntry = null; viewModel.openApkInPane(paneState.side, entryFile)
-                        }
-                        actions += "Manifest Editor" to {
-                            contextEntry = null; viewModel.openViewer(ActiveViewer.ManifestEditor(entryFile))
-                        }
-                        actions += "DEX Browser" to {
-                            contextEntry = null; viewModel.openViewer(ActiveViewer.DexAnalyzer(entryFile))
-                        }
-                        actions += "Sign APK" to {
-                            contextEntry = null; viewModel.openViewer(ActiveViewer.ApkSignerTool(entryFile))
-                        }
-                        actions += "APK Action Workspace" to {
-                            contextEntry = null; viewModel.openViewer(ActiveViewer.ApkActionWorkspace(entryFile))
-                        }
-                    }
-                    actions += "Select / Multi-select" to {
-                        contextEntry = null; viewModel.toggleSelection(paneState.side, entry.id)
-                    }
-                    actions += "Copy to Other Pane" to {
-                        contextEntry = null; viewModel.transferToOppositePane(paneState.side, listOf(entry), move = false)
-                    }
-                    actions += "Move to Other Pane" to {
-                        contextEntry = null; viewModel.transferToOppositePane(paneState.side, listOf(entry), move = true)
-                    }
-                    actions += "Rename" to {
-                        contextEntry = null; onRename(entry)
-                    }
-                    actions += "Compress to Archive" to {
-                        contextEntry = null; onCompress(listOf(entry))
-                    }
-                    if (!entry.isDirectory && entryFile != null) {
-                        actions += "Open in Text Editor" to {
-                            contextEntry = null; viewModel.openInTextEditor(entryFile)
-                        }
-                        actions += "Open in HEX Editor" to {
-                            contextEntry = null; viewModel.openViewer(ActiveViewer.HexEditor(entryFile))
-                        }
-                        actions += "Compare With…" to {
-                            contextEntry = null; viewModel.openViewer(ActiveViewer.CompareTool(leftFile = entryFile))
-                        }
-                        actions += "Share" to {
-                            contextEntry = null
-                            runCatching {
-                                context.startActivity(Intent.createChooser(viewModel.fileRepo.buildShareIntent(entry), "Share ${entry.name}"))
-                            }
-                        }
-                    }
-                    actions += "Add Bookmark" to {
-                        contextEntry = null; viewModel.addBookmark(entry, favorite = true)
-                    }
-                    actions += "Properties & Hashes" to {
-                        contextEntry = null; onProperties(entry)
-                    }
-                    actions += "Delete" to {
-                        contextEntry = null; onDelete(listOf(entry))
-                    }
+                    })
                 }
-
-                LazyColumn(modifier = Modifier.height(340.dp)) {
-                    items(actions) { (label, handler) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clickable(onClick = handler)
-                                .padding(vertical = 10.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (label == "Delete") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
+                add(GridMenuAction("properties", "Properties", Icons.Default.Info) {
+                    onProperties(entry)
+                })
             }
+            TwoColumnActionMenuDialog(
+                actions = apkActions,
+                headerTitle = entry.name,
+                headerSubtitle = "Inside ${apkFile.name}",
+                onDismiss = { contextEntry = null },
+                testTag = "apk_inner_context_menu"
+            )
+        } else {
+            val actionMap = linkedMapOf(
+                "copy" to GridMenuAction("copy", copyArrow, Icons.Default.ContentCopy) {
+                    viewModel.transferToOppositePane(paneState.side, listOf(entry), move = false)
+                },
+                "move" to GridMenuAction("move", moveArrow, Icons.Default.ContentCut) {
+                    viewModel.transferToOppositePane(paneState.side, listOf(entry), move = true)
+                },
+                "link" to GridMenuAction("link", linkArrow, Icons.Default.Link) {
+                    viewModel.linkToOppositePane(paneState.side, entry)
+                },
+                "rename" to GridMenuAction("rename", "Rename", Icons.Default.DriveFileRenameOutline) {
+                    onRename(entry)
+                },
+                "delete" to GridMenuAction("delete", "Delete", Icons.Default.Delete, isDestructive = true) {
+                    onDelete(listOf(entry))
+                },
+                "compress" to GridMenuAction("compress", "Compress", Icons.Default.FolderZip) {
+                    onCompress(listOf(entry))
+                },
+                "properties" to GridMenuAction("properties", "Properties", Icons.Default.Info) {
+                    onProperties(entry)
+                },
+                "share" to GridMenuAction("share", "Share", Icons.Default.Share) {
+                    if (entry.isDirectory) {
+                        viewModel.showToast("Compress a folder before sharing.")
+                    } else {
+                        runCatching {
+                            context.startActivity(Intent.createChooser(viewModel.fileRepo.buildShareIntent(entry), "Share ${entry.name}"))
+                        }.onFailure { viewModel.showToast("Share failed: ${it.message}") }
+                    }
+                },
+                "extract_to" to GridMenuAction("extract_to", "Extract to…", Icons.Default.Unarchive) {
+                    if (entryFile != null && isArchive) {
+                        val destDir = File(NManagerStorage.extractedApkDir(context), entryFile.nameWithoutExtension)
+                        destDir.mkdirs()
+                        viewModel.extractArchive(entryFile, destDir)
+                    } else {
+                        viewModel.showToast("Select a ZIP/APK/archive file to extract.")
+                    }
+                },
+                "sign_file" to GridMenuAction("sign_file", "Sign file", Icons.Default.Draw) {
+                    if (isApk && entryFile != null) {
+                        viewModel.openViewer(ActiveViewer.ApkSignerTool(entryFile))
+                    } else {
+                        viewModel.showToast("Only APK files can be signed with APK Signer.")
+                    }
+                },
+                "open_with" to GridMenuAction("open_with", "Open with…", Icons.Default.Archive) {
+                    openWithEntry = entry
+                },
+                "bookmark" to GridMenuAction("bookmark", "Add to bookmarks", Icons.Default.BookmarkAdd) {
+                    viewModel.addBookmark(entry, favorite = true)
+                }
+            )
+            val orderedIds = SettingsPreferencesRepository.parseActionMenuOrder(settings.actionMenuOrderCsv)
+            val orderedActions = orderedIds.mapNotNull { actionMap[it] }
+            TwoColumnActionMenuDialog(
+                actions = orderedActions,
+                onDismiss = { contextEntry = null },
+                testTag = "file_long_press_menu"
+            )
         }
+    }
+
+    openWithEntry?.let { entry ->
+        val entryFile = if (!entry.isSafDocument) File(entry.path) else null
+        val isApk = !entry.isDirectory && entry.extension.equals("apk", ignoreCase = true)
+        val options = buildList<Pair<String, () -> Unit>> {
+            if (isApk && entryFile != null) {
+                add("APK Info Modal" to { onOpenApk(entryFile) })
+                add("View Contents in Pane" to { viewModel.openApkInPane(paneState.side, entryFile) })
+                add("DEX Editor plus" to { viewModel.openViewer(ActiveViewer.DexAnalyzer(entryFile)) })
+                add("Manifest Editor" to { viewModel.openViewer(ActiveViewer.ManifestEditor(entryFile)) })
+                add("ARSC / Resources Inspector" to { viewModel.openViewer(ActiveViewer.ApkInspector(entryFile, initialTab = 2)) })
+                add("Clone APK" to { viewModel.openViewer(ActiveViewer.CloneApkTool(entryFile)) })
+                add("Optimize APK" to { viewModel.openViewer(ActiveViewer.OptimizeApkTool(entryFile)) })
+                add("APK Action Workspace" to { viewModel.openViewer(ActiveViewer.ApkActionWorkspace(entryFile)) })
+            }
+            if (entryFile != null && !entry.isDirectory) {
+                add("Text Editor" to { viewModel.openInTextEditor(entryFile) })
+                add("HEX Editor" to { viewModel.openViewer(ActiveViewer.HexEditor(entryFile)) })
+                add("Compare With…" to { viewModel.openViewer(ActiveViewer.CompareTool(leftFile = entryFile)) })
+            }
+            add("Select / Multi-select" to { viewModel.toggleSelection(paneState.side, entry.id) })
+            add("System Open" to {
+                runCatching {
+                    val intent = viewModel.fileRepo.buildShareIntent(entry).apply {
+                        action = Intent.ACTION_VIEW
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Open ${entry.name}"))
+                }.onFailure { viewModel.showToast("No compatible app found.") }
+            })
+        }
+        OpenWithChooserDialog(
+            title = entry.name,
+            options = options,
+            onDismiss = { openWithEntry = null }
+        )
     }
 }
 
@@ -1055,7 +1074,10 @@ private fun formatCompactSize(bytes: Long): String {
     return String.format(Locale.US, "%.2fG", gb)
 }
 
+private val apkIconCache = android.util.LruCache<String, Bitmap>(80)
+
 private fun loadApkFileIcon(pm: PackageManager, apkPath: String): Bitmap? {
+    apkIconCache.get(apkPath)?.let { return it }
     return runCatching {
         val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.getPackageArchiveInfo(apkPath, PackageManager.PackageInfoFlags.of(0L))
@@ -1068,13 +1090,18 @@ private fun loadApkFileIcon(pm: PackageManager, apkPath: String): Bitmap? {
             publicSourceDir = apkPath
         } ?: return null
         val drawable: Drawable = appInfo.loadIcon(pm)
-        if (drawable is BitmapDrawable && drawable.bitmap != null) return drawable.bitmap
-        val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 72
-        val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 72
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        drawable.setBounds(0, 0, canvas.width, canvas.height)
-        drawable.draw(canvas)
+        val bmp = if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            drawable.bitmap
+        } else {
+            val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 72
+            val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 72
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { target ->
+                val canvas = Canvas(target)
+                drawable.setBounds(0, 0, canvas.width, canvas.height)
+                drawable.draw(canvas)
+            }
+        }
+        apkIconCache.put(apkPath, bmp)
         bmp
     }.getOrNull()
 }

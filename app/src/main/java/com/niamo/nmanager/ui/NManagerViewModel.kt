@@ -31,6 +31,7 @@ import com.niamo.nmanager.filesystem.FileClipboard
 import com.niamo.nmanager.filesystem.FileEntry
 import com.niamo.nmanager.filesystem.FileManagerRepository
 import com.niamo.nmanager.filesystem.FileOperationProgress
+import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.filesystem.StorageAnalysisReport
 import com.niamo.nmanager.filesystem.StorageRoot
 import com.niamo.nmanager.navigation.ActiveViewer
@@ -41,6 +42,7 @@ import com.niamo.nmanager.security.PrivilegedAccessManager
 import com.niamo.nmanager.security.PrivilegedEnvironmentStatus
 import com.niamo.nmanager.settings.NManagerSettings
 import com.niamo.nmanager.settings.SortField
+import com.niamo.nmanager.settings.StartupPathMode
 import com.niamo.nmanager.resources.ArscParser
 import com.niamo.nmanager.resources.AxmlParser
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -204,8 +209,30 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
 
     private var activeFileOpJob: Job? = null
     private var activeArchiveJob: Job? = null
+    private var leftRefreshJob: Job? = null
+    private var rightRefreshJob: Job? = null
+    private var leftSearchJob: Job? = null
+    private var rightSearchJob: Job? = null
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            NManagerStorage.ensureStructure(app)
+            val saved = runCatching { settingsRepo.settingsFlow.first() }.getOrNull()
+            if (saved != null) {
+                val leftTarget = resolveStartupPath(saved.leftStartupPathMode, saved.lastLeftPath, initialHome)
+                val rightTarget = resolveStartupPath(saved.rightStartupPathMode, saved.lastRightPath, fileRepo.appWorkspaceDir.absolutePath)
+                withContext(Dispatchers.Main) {
+                    if (leftTarget != _leftPane.value.currentPath) {
+                        _leftPane.update { it.copy(currentPath = leftTarget, rootPath = leftTarget) }
+                        refreshPane(PaneSide.LEFT)
+                    }
+                    if (rightTarget != _rightPane.value.currentPath) {
+                        _rightPane.update { it.copy(currentPath = rightTarget, rootPath = rightTarget) }
+                        refreshPane(PaneSide.RIGHT)
+                    }
+                }
+            }
+        }
         seedWorkspaceSampleFilesIfEmpty()
         viewModelScope.launch {
             safMounts.collectLatest { mounts ->
@@ -215,10 +242,21 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
             }
         }
         viewModelScope.launch {
-            settings.collectLatest {
-                refreshPane(PaneSide.LEFT)
-                refreshPane(PaneSide.RIGHT)
-            }
+            settings
+                .map { s ->
+                    listOf(
+                        s.showHiddenFiles,
+                        s.defaultSortField,
+                        s.sortAscending,
+                        s.foldersFirst,
+                        s.showFolderItemCounts
+                    )
+                }
+                .distinctUntilChanged()
+                .collectLatest {
+                    refreshPane(PaneSide.LEFT)
+                    refreshPane(PaneSide.RIGHT)
+                }
         }
     }
 
@@ -310,6 +348,18 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
         navigateTo(_activePane.value, target, isSaf = false)
     }
 
+    fun navigateToNManagerFolder() {
+        _activeViewer.value = ActiveViewer.None
+        _topSection.value = TopSection.FILES
+        _fileSubTab.value = FileSubTab.BROWSE
+        viewModelScope.launch(Dispatchers.IO) {
+            val layout = NManagerStorage.ensureStructure(app)
+            withContext(Dispatchers.Main) {
+                navigateTo(_activePane.value, layout.rootDir.absolutePath, isSaf = false)
+            }
+        }
+    }
+
     fun getVolumeStats(path: String): VolumeStorageStats {
         return runCatching {
             val f = File(path).let { if (it.exists()) it else fileRepo.appWorkspaceDir }
@@ -364,6 +414,28 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
             )
         }
         refreshPane(side)
+        if (!isSaf) {
+            viewModelScope.launch {
+                settingsRepo.update {
+                    if (side == PaneSide.LEFT) it.copy(lastLeftPath = pathOrUri)
+                    else it.copy(lastRightPath = pathOrUri)
+                }
+            }
+        }
+    }
+
+    private fun resolveStartupPath(modeName: String, lastPath: String, fallback: String): String {
+        val mode = runCatching { StartupPathMode.valueOf(modeName) }.getOrDefault(StartupPathMode.LAST_PATH)
+        val candidate = when (mode) {
+            StartupPathMode.LAST_PATH -> lastPath.takeIf { it.isNotBlank() } ?: fallback
+            StartupPathMode.HOME -> initialHome
+            StartupPathMode.INTERNAL_STORAGE -> android.os.Environment.getExternalStorageDirectory()?.absolutePath ?: fallback
+            StartupPathMode.DOWNLOADS -> android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)?.absolutePath ?: fallback
+            StartupPathMode.NMANAGER_FOLDER -> NManagerStorage.ensureStructure(app).rootDir.absolutePath
+            StartupPathMode.WORKSPACE -> fileRepo.appWorkspaceDir.absolutePath
+        }
+        val f = File(candidate)
+        return if (f.exists() && f.isDirectory && f.canRead()) f.absolutePath else fallback
     }
 
     fun openApkInPane(side: PaneSide, apkFile: File) {
@@ -478,7 +550,8 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
         val flow = if (side == PaneSide.LEFT) _leftPane else _rightPane
         val state = flow.value
         val s = settings.value
-        viewModelScope.launch {
+        if (side == PaneSide.LEFT) leftRefreshJob?.cancel() else rightRefreshJob?.cancel()
+        val job = viewModelScope.launch {
             flow.update { it.copy(isLoading = true, error = null) }
             val apkCtx = state.apkBrowse
             if (apkCtx != null) {
@@ -503,7 +576,8 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
                     showHidden = s.showHiddenFiles,
                     sortField = state.sortFieldOverride ?: s.defaultSortField,
                     ascending = state.sortAscendingOverride ?: s.sortAscending,
-                    foldersFirst = s.foldersFirst
+                    foldersFirst = s.foldersFirst,
+                    includeFolderCounts = s.showFolderItemCounts
                 )
                 result.onSuccess { entries ->
                     flow.update {
@@ -520,6 +594,7 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
+        if (side == PaneSide.LEFT) leftRefreshJob = job else rightRefreshJob = job
     }
 
     private suspend fun listApkDirectoryEntries(apkFile: File, innerDir: String): Result<List<FileEntry>> = withContext(Dispatchers.IO) {
@@ -675,12 +750,13 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
     fun runSearch(side: PaneSide, query: String) {
         val flow = if (side == PaneSide.LEFT) _leftPane else _rightPane
         val state = flow.value
+        if (side == PaneSide.LEFT) leftSearchJob?.cancel() else rightSearchJob?.cancel()
         if (query.isBlank()) {
             clearSearch(side)
             return
         }
         flow.update { it.copy(searchQuery = query, isLoading = true) }
-        viewModelScope.launch {
+        val job = viewModelScope.launch {
             val hits = if (state.isSaf) {
                 state.entries.filter { it.name.contains(query, ignoreCase = true) }
             } else {
@@ -688,6 +764,7 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
             }
             flow.update { it.copy(searchResults = hits, isLoading = false) }
         }
+        if (side == PaneSide.LEFT) leftSearchJob = job else rightSearchJob = job
     }
 
     fun togglePaneSearch(side: PaneSide) {
@@ -778,6 +855,27 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
         executeCopyOrMove(entries, target.currentPath, target.isSaf, move)
     }
 
+    fun linkToOppositePane(fromSide: PaneSide, entry: FileEntry) {
+        val destSide = if (fromSide == PaneSide.LEFT) PaneSide.RIGHT else PaneSide.LEFT
+        val target = getPaneFlow(destSide).value
+        if (entry.isSafDocument || target.isSaf || target.apkBrowse != null) {
+            showToast("Symbolic links require local filesystem folders on both panes.")
+            return
+        }
+        viewModelScope.launch {
+            val src = File(entry.path)
+            val destLink = File(target.currentPath, src.name)
+            fileRepo.createSymlink(src, destLink)
+                .onSuccess {
+                    showToast("Created link: ${destLink.name}")
+                    refreshPane(destSide)
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "Failed to create symbolic link")
+                }
+        }
+    }
+
     private fun executeCopyOrMove(
         entries: List<FileEntry>,
         targetDirPath: String,
@@ -859,6 +957,21 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun addBookmarkForFile(file: File, label: String = file.name, favorite: Boolean = true) {
+        viewModelScope.launch {
+            db.bookmarkDao().insert(
+                BookmarkEntity(
+                    title = label,
+                    path = file.absolutePath,
+                    isSafUri = false,
+                    category = if (file.isDirectory) "folder" else file.extension.lowercase(),
+                    isFavorite = favorite
+                )
+            )
+            showToast("Bookmarked '$label'")
+        }
+    }
+
     fun toggleBookmarkFavorite(bookmark: BookmarkEntity) {
         viewModelScope.launch {
             db.bookmarkDao().update(bookmark.copy(isFavorite = !bookmark.isFavorite))
@@ -922,6 +1035,23 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
             } catch (t: Throwable) {
                 _archiveProgress.value = null
                 showToast("Archive error: ${t.message}")
+            }
+        }
+    }
+
+    fun extractArchive(archiveFile: File, destDir: File) {
+        activeArchiveJob?.cancel()
+        activeArchiveJob = viewModelScope.launch {
+            try {
+                ArchiveEngine.extractArchive(archiveFile, destDir).collect { p ->
+                    _archiveProgress.value = if (p.isFinished) null else p
+                }
+                showToast("Extracted to ${destDir.name}")
+                refreshPane(PaneSide.LEFT)
+                refreshPane(PaneSide.RIGHT)
+            } catch (t: Throwable) {
+                _archiveProgress.value = null
+                showToast("Extract error: ${t.message}")
             }
         }
     }

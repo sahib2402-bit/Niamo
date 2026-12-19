@@ -124,7 +124,19 @@ def inspect(root: Path) -> dict:
     agp_ver = versions.get("agp", "unknown")
     java_major = 21 if (agp_ver.startswith(("9.", "8.")) or gradle_ver.startswith(("9.", "8."))) else 17
 
+    project_name = "Android-App"
+    for fname in ("settings.gradle.kts", "settings.gradle"):
+        sf = root / fname
+        if sf.exists():
+            raw_name = first_match(r'rootProject\.name\s*=\s*["\']([^"\']+)["\']', read_text(sf), "")
+            if raw_name:
+                project_name = raw_name
+                break
+    project_slug = re.sub(r"[^A-Za-z0-9._-]+", "-", project_name).strip("-") or "Android-App"
+
     return {
+        "projectName": project_name,
+        "projectSlug": project_slug,
         "gradleVersion": gradle_ver,
         "agpVersion": agp_ver,
         "kotlinVersion": versions.get("kotlin", "unknown"),
@@ -143,6 +155,7 @@ def main():
         modules = info["appModules"]
         primary = modules[0] if modules else {}
         with open(gh_out, "a", encoding="utf-8") as fh:
+            fh.write(f"project_slug={info['projectSlug']}\n")
             fh.write(f"gradle_version={info['gradleVersion']}\n")
             fh.write(f"agp_version={info['agpVersion']}\n")
             fh.write(f"kotlin_version={info['kotlinVersion']}\n")

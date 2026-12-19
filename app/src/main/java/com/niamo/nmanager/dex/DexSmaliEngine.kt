@@ -88,10 +88,14 @@ data class LoadedDexContainer(
 
 object DexSmaliEngine {
 
-    suspend fun loadFromApkOrDex(file: File): Result<LoadedDexContainer> = withContext(Dispatchers.IO) {
+    suspend fun loadFromApkOrDex(
+        file: File,
+        selectedDexNames: List<String> = emptyList()
+    ): Result<LoadedDexContainer> = withContext(Dispatchers.IO) {
         runCatching {
             val loaded = linkedMapOf<String, DexFile>()
             val headerMap = mutableMapOf<String, Triple<Long, String, String>>() // size, version, checksum
+            val filterSet = selectedDexNames.toSet()
 
             if (file.extension.equals("dex", ignoreCase = true)) {
                 val headerBytes = file.inputStream().use { inp ->
@@ -104,10 +108,15 @@ object DexSmaliEngine {
                 loaded[file.name] = dex
             } else {
                 ZipFile(file).use { zip ->
-                    val dexEntries = zip.entries().asSequence()
+                    val allDexEntries = zip.entries().asSequence()
                         .filter { !it.isDirectory && it.name.endsWith(".dex") && !it.name.contains('/') }
                         .sortedBy { it.name }
                         .toList()
+                    val dexEntries = if (filterSet.isEmpty()) {
+                        allDexEntries
+                    } else {
+                        allDexEntries.filter { it.name in filterSet }.ifEmpty { allDexEntries }
+                    }
                     if (dexEntries.isEmpty()) {
                         throw IllegalStateException("No .dex files found inside ${file.name}")
                     }
@@ -304,6 +313,60 @@ object DexSmaliEngine {
         }
     }
 
+    suspend fun replaceStringInProjectDex(
+        container: LoadedDexContainer,
+        projectUnpackedDir: File,
+        findText: String,
+        replaceText: String,
+        matchCase: Boolean = true,
+        exactOnly: Boolean = true,
+        maxClasses: Int = 25
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(findText.isNotEmpty()) { "Search string cannot be empty." }
+            val escapedFind = DexEditorTreeBuilder.escapeSmaliString(findText)
+            val escapedReplace = DexEditorTreeBuilder.escapeSmaliString(replaceText)
+            var patchedCount = 0
+            val matchedClasses = mutableListOf<Pair<String, String>>()
+
+            for ((dexName, dex) in container.dexFiles) {
+                for (cls in dex.classes) {
+                    val hasHit = cls.methods.any { m ->
+                        m.implementation?.instructions?.any { insn ->
+                            insn is ReferenceInstruction &&
+                                (insn.reference as? StringReference)?.string?.let { str ->
+                                    if (exactOnly) str.equals(findText, ignoreCase = !matchCase)
+                                    else str.contains(findText, ignoreCase = !matchCase)
+                                } == true
+                        } == true
+                    }
+                    if (hasHit) {
+                        matchedClasses += dexName to cls.type
+                        if (matchedClasses.size >= maxClasses) break
+                    }
+                }
+                if (matchedClasses.size >= maxClasses) break
+            }
+
+            if (matchedClasses.isEmpty()) return@runCatching 0
+
+            for ((dexName, descriptor) in matchedClasses) {
+                val origSmali = disassembleClassToSmali(container, dexName, descriptor).getOrThrow()
+                val updatedSmali = if (exactOnly) {
+                    origSmali.replace("\"$escapedFind\"", "\"$escapedReplace\"")
+                } else {
+                    if (matchCase) origSmali.replace(escapedFind, escapedReplace)
+                    else origSmali.replace(Regex(Regex.escape(escapedFind), RegexOption.IGNORE_CASE), Regex.escapeReplacement(escapedReplace))
+                }
+                if (updatedSmali != origSmali) {
+                    assembleSmaliIntoProjectDex(projectUnpackedDir, dexName, descriptor, updatedSmali).getOrThrow()
+                    patchedCount++
+                }
+            }
+            patchedCount
+        }
+    }
+
     suspend fun searchStrings(
         container: LoadedDexContainer,
         query: String,
@@ -361,6 +424,212 @@ object DexSmaliEngine {
             }
         }
         hits
+    }
+
+    suspend fun searchAdvanced(
+        container: LoadedDexContainer,
+        options: DexSearchOptions,
+        limit: Int = 250
+    ): List<DexSearchHit> = withContext(Dispatchers.IO) {
+        val query = options.query
+        if (query.isBlank()) return@withContext emptyList()
+        val hits = mutableListOf<DexSearchHit>()
+        val targetInt = if (options.type == DexSearchType.INTEGER) {
+            query.trim().removePrefix("0x").removePrefix("0X").let { cleaned ->
+                if (query.trim().startsWith("0x", ignoreCase = true)) cleaned.toLongOrNull(16)
+                else query.trim().toLongOrNull(10)
+            }
+        } else null
+
+        outer@ for ((dexName, dex) in container.dexFiles) {
+            for (cls in dex.classes) {
+                val readable = descriptorToReadable(cls.type)
+                if (!DexEditorTreeBuilder.matchesPathFilter(readable, options.path, options.excludeList, options.searchSubdirectories)) {
+                    continue
+                }
+                val simple = readable.substringAfterLast('.', readable)
+
+                when (options.type) {
+                    DexSearchType.CLASS_NAME -> {
+                        if (DexEditorTreeBuilder.matchesQuery(readable, query, options.matchCase, options.regex, options.exactlyMatch) ||
+                            DexEditorTreeBuilder.matchesQuery(simple, query, options.matchCase, options.regex, options.exactlyMatch)
+                        ) {
+                            hits += DexSearchHit(dexName, cls.type, readable, simple, "Class $readable")
+                        }
+                    }
+                    DexSearchType.FIELD_NAME -> {
+                        for (f in cls.fields) {
+                            if (DexEditorTreeBuilder.matchesQuery(f.name, query, options.matchCase, options.regex, options.exactlyMatch)) {
+                                hits += DexSearchHit(dexName, cls.type, readable, simple, "Field ${f.name}: ${descriptorToReadable(f.type)}")
+                                if (hits.size >= limit) break@outer
+                            }
+                        }
+                    }
+                    DexSearchType.METHOD_NAME -> {
+                        for (m in cls.methods) {
+                            if (DexEditorTreeBuilder.matchesQuery(m.name, query, options.matchCase, options.regex, options.exactlyMatch)) {
+                                hits += DexSearchHit(dexName, cls.type, readable, simple, "Method ${m.name}(): ${descriptorToReadable(m.returnType)}")
+                                if (hits.size >= limit) break@outer
+                            }
+                        }
+                    }
+                    DexSearchType.STRING -> {
+                        for (m in cls.methods) {
+                            val impl = m.implementation ?: continue
+                            for (insn in impl.instructions) {
+                                if (insn is ReferenceInstruction) {
+                                    val sr = insn.reference as? StringReference ?: continue
+                                    if (DexEditorTreeBuilder.matchesQuery(sr.string, query, options.matchCase, options.regex, options.exactlyMatch)) {
+                                        hits += DexSearchHit(dexName, cls.type, readable, simple, "${m.name}(): \"${sr.string.take(80)}\"")
+                                        if (hits.size >= limit) break@outer
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    DexSearchType.INTEGER -> {
+                        if (targetInt != null) {
+                            for (m in cls.methods) {
+                                val impl = m.implementation ?: continue
+                                for (insn in impl.instructions) {
+                                    if (insn is com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction &&
+                                        insn.narrowLiteral.toLong() == targetInt
+                                    ) {
+                                        hits += DexSearchHit(dexName, cls.type, readable, simple, "${m.name}(): const ${insn.narrowLiteral} (0x${Integer.toHexString(insn.narrowLiteral)})")
+                                        if (hits.size >= limit) break@outer
+                                    } else if (insn is com.android.tools.smali.dexlib2.iface.instruction.WideLiteralInstruction &&
+                                        insn.wideLiteral == targetInt
+                                    ) {
+                                        hits += DexSearchHit(dexName, cls.type, readable, simple, "${m.name}(): const-wide ${insn.wideLiteral}")
+                                        if (hits.size >= limit) break@outer
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    DexSearchType.SMALI -> {
+                        val headerHit = DexEditorTreeBuilder.matchesQuery(cls.type, query, options.matchCase, options.regex, options.exactlyMatch)
+                        if (headerHit) {
+                            hits += DexSearchHit(dexName, cls.type, readable, simple, ".class ${cls.type}")
+                        } else {
+                            methodLoop@ for (m in cls.methods) {
+                                if (DexEditorTreeBuilder.matchesQuery(m.name, query, options.matchCase, options.regex, options.exactlyMatch)) {
+                                    hits += DexSearchHit(dexName, cls.type, readable, simple, ".method ${m.name}")
+                                    if (hits.size >= limit) break@outer
+                                    continue
+                                }
+                                val impl = m.implementation ?: continue
+                                for (insn in impl.instructions) {
+                                    val opText = insn.opcode.name
+                                    val refText = if (insn is ReferenceInstruction) {
+                                        when (val ref = insn.reference) {
+                                            is StringReference -> "\"${ref.string}\""
+                                            is MethodReference -> "${ref.definingClass}->${ref.name}"
+                                            is FieldReference -> "${ref.definingClass}->${ref.name}"
+                                            is TypeReference -> ref.type
+                                            else -> ref.toString()
+                                        }
+                                    } else ""
+                                    val line = if (refText.isNotEmpty()) "$opText $refText" else opText
+                                    if (DexEditorTreeBuilder.matchesQuery(line, query, options.matchCase, options.regex, options.exactlyMatch)) {
+                                        hits += DexSearchHit(dexName, cls.type, readable, simple, "${m.name}: ${line.take(90)}")
+                                        if (hits.size >= limit) break@outer
+                                        break@methodLoop
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hits.size >= limit) break@outer
+            }
+        }
+        hits
+    }
+
+    suspend fun loadStringPool(
+        container: LoadedDexContainer,
+        filter: DexFilterOptions,
+        offset: Int = 0,
+        limit: Int = 200
+    ): Pair<List<String>, Int> = withContext(Dispatchers.IO) {
+        val page = mutableListOf<String>()
+        val seen = HashSet<String>()
+        var totalMatched = 0
+        for ((_, dex) in container.dexFiles) {
+            if (dex is DexBackedDexFile) {
+                for (s in dex.stringSection) {
+                    if (!seen.add(s)) continue
+                    if (filter.query.isNotEmpty() &&
+                        !DexEditorTreeBuilder.matchesQuery(s, filter.query, filter.matchCase, filter.regex, filter.exactlyMatch)
+                    ) continue
+                    if (totalMatched >= offset && page.size < limit) {
+                        page += s
+                    }
+                    totalMatched++
+                }
+            }
+        }
+        page to totalMatched
+    }
+
+    fun buildSmaliToJavaSummary(
+        cls: DexClassInfo,
+        methods: List<DexMethodItem>,
+        fields: List<DexFieldItem>
+    ): String = buildString {
+        appendLine("// Decompiled structural summary (not full Java source recovery)")
+        appendLine("// DEX: ${cls.dexName}")
+        if (cls.packageName.isNotEmpty()) {
+            appendLine("package ${cls.packageName};")
+            appendLine()
+        }
+        val ifaces = if (cls.interfaces.isNotEmpty()) " implements ${cls.interfaces.joinToString(", ")}" else ""
+        appendLine("class ${cls.simpleName} extends ${cls.superclass}$ifaces {")
+        if (fields.isNotEmpty()) {
+            appendLine()
+            fields.forEach { f ->
+                appendLine("    ${f.type} ${f.name};")
+            }
+        }
+        if (methods.isNotEmpty()) {
+            appendLine()
+            methods.forEach { m ->
+                val params = m.parameters.mapIndexed { i, t -> "$t p$i" }.joinToString(", ")
+                appendLine("    ${m.returnType} ${m.name}($params) { /* ${m.instructionCount} Dalvik instructions */ }")
+            }
+        }
+        appendLine("}")
+    }
+
+    fun lookupOpcodeReference(query: String): String {
+        val table = linkedMapOf(
+            "const-string" to "Loads a reference to a string literal from the DEX string pool into register vAA.",
+            "const/4" to "Loads a signed 4-bit integer constant (-8..7) into register vA.",
+            "const/16" to "Loads a signed 16-bit integer constant into register vAA.",
+            "invoke-virtual" to "Calls a non-private, non-static instance method using virtual dispatch.",
+            "invoke-direct" to "Calls a constructor (<init>), private method, or direct instance method.",
+            "invoke-static" to "Calls a static method without a receiver object.",
+            "invoke-interface" to "Calls a method declared in an interface.",
+            "return-void" to "Returns from a void method.",
+            "return-object" to "Returns an object reference stored in register vAA.",
+            "if-eqz" to "Branches to target label if register vAA equals 0 / null.",
+            "if-nez" to "Branches to target label if register vAA is not 0 / non-null.",
+            "iget-object" to "Reads an object instance field into register vA.",
+            "iput-object" to "Writes register vA into an object instance field.",
+            "sget-object" to "Reads a static object field into register vAA.",
+            "sput-object" to "Writes register vAA into a static object field.",
+            "new-instance" to "Allocates a new uninitialized instance of the specified class.",
+            "check-cast" to "Throws ClassCastException if the object in vAA cannot be cast to type."
+        )
+        val trimmed = query.trim().lowercase()
+        val matches = if (trimmed.isEmpty()) table.entries.toList()
+        else table.entries.filter { it.key.contains(trimmed) || it.value.lowercase().contains(trimmed) }
+        return if (matches.isEmpty()) {
+            "No built-in note found for \"$query\". Try invoke-virtual, const-string, if-eqz, or return-void."
+        } else {
+            matches.joinToString("\n\n") { (op, desc) -> "$op\n  $desc" }
+        }
     }
 
     private fun findClassDef(container: LoadedDexContainer, dexName: String, descriptor: String): ClassDef? {

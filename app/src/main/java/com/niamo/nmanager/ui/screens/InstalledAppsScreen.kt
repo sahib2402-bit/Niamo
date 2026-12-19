@@ -1,10 +1,15 @@
 package com.niamo.nmanager.ui.screens
 
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +27,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -59,18 +76,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import com.niamo.nmanager.apk.AppFilterMode
 import com.niamo.nmanager.apk.AppSortMode
 import com.niamo.nmanager.apk.InstalledAppInfo
 import com.niamo.nmanager.apk.InstalledAppsEngine
+import com.niamo.nmanager.filesystem.NManagerStorage
+import com.niamo.nmanager.navigation.ActiveViewer
+import com.niamo.nmanager.navigation.TopSection
 import com.niamo.nmanager.ui.NManagerViewModel
+import com.niamo.nmanager.ui.PaneSide
+import com.niamo.nmanager.ui.components.GridMenuAction
 import com.niamo.nmanager.ui.components.MtApkMetadataDialog
+import com.niamo.nmanager.ui.components.MtExtractApkDialog
+import com.niamo.nmanager.ui.components.OpenWithChooserDialog
+import com.niamo.nmanager.ui.components.TwoColumnActionMenuDialog
 import com.niamo.nmanager.ui.theme.JetBrainsMonoFamily
 import com.niamo.nmanager.ui.theme.LocalNManagerColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 @Composable
 fun InstalledAppsScreen(viewModel: NManagerViewModel) {
@@ -87,6 +117,9 @@ fun InstalledAppsScreen(viewModel: NManagerViewModel) {
     var query by remember { mutableStateOf("") }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var selectedApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+    var longPressApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+    var extractTargetApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+    var openWithApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
 
     fun reload() {
         scope.launch {
@@ -210,7 +243,7 @@ fun InstalledAppsScreen(viewModel: NManagerViewModel) {
                 if (filterMode != AppFilterMode.ALL) {
                     TabRowDefaults.SecondaryIndicator(
                         modifier = Modifier.tabIndicatorOffset(positions[tabIndex]),
-                        color = Color(0xFF4BA3FF)
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -223,7 +256,7 @@ fun InstalledAppsScreen(viewModel: NManagerViewModel) {
                         "USER APP ($userCount)",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (filterMode == AppFilterMode.USER) Color(0xFF4BA3FF) else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (filterMode == AppFilterMode.USER) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
                 modifier = Modifier.testTag("app_filter_user")
@@ -236,7 +269,7 @@ fun InstalledAppsScreen(viewModel: NManagerViewModel) {
                         "SYSTEM APP ($systemCount)",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (filterMode == AppFilterMode.SYSTEM) Color(0xFF4BA3FF) else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (filterMode == AppFilterMode.SYSTEM) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
                 modifier = Modifier.testTag("app_filter_system")
@@ -265,7 +298,8 @@ fun InstalledAppsScreen(viewModel: NManagerViewModel) {
                 items(displayed, key = { it.packageName }) { app ->
                     MtInstalledAppRow(
                         app = app,
-                        onClick = { selectedApp = app }
+                        onClick = { selectedApp = app },
+                        onLongClick = { longPressApp = app }
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 }
@@ -282,10 +316,148 @@ fun InstalledAppsScreen(viewModel: NManagerViewModel) {
             onDismiss = { selectedApp = null }
         )
     }
+
+    longPressApp?.let { app ->
+        val actions = listOf(
+            GridMenuAction("copy_apk", "Copy APK", Icons.Default.ContentCopy) {
+                scope.launch {
+                    val out = withContext(Dispatchers.IO) {
+                        val dir = NManagerStorage.apkDir(context)
+                        val dest = File(dir, "${app.packageName}_v${app.versionName}.apk")
+                        app.baseApkFile.copyTo(dest, overwrite = true)
+                    }
+                    viewModel.showToast("Copied to ${NManagerStorage.displayPath(context, NManagerStorage.Subfolder.APK)}/${out.name}")
+                }
+            },
+            GridMenuAction("extract_apk", "Extract APK", Icons.Default.Unarchive) {
+                extractTargetApp = app
+            },
+            GridMenuAction("launch_app", "Launch App", Icons.AutoMirrored.Filled.OpenInNew) {
+                val launch = context.packageManager.getLaunchIntentForPackage(app.packageName)
+                if (launch != null) {
+                    runCatching { context.startActivity(launch) }
+                        .onFailure { viewModel.showToast("Cannot launch: ${it.message}") }
+                } else {
+                    viewModel.showToast("No launchable activity for ${app.appName}")
+                }
+            },
+            GridMenuAction("app_info", "App Info", Icons.Default.Tune) {
+                runCatching {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", app.packageName, null)
+                    }
+                    context.startActivity(intent)
+                }.onFailure { viewModel.showToast("Cannot open App Info: ${it.message}") }
+            },
+            GridMenuAction("uninstall", "Uninstall", Icons.Default.Delete, isDestructive = true) {
+                if (app.isSystemApp) {
+                    viewModel.showToast("System apps cannot be uninstalled normally.")
+                } else {
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_DELETE).apply {
+                            data = Uri.parse("package:${app.packageName}")
+                        }
+                        context.startActivity(intent)
+                    }.onFailure { viewModel.showToast("Uninstall failed: ${it.message}") }
+                }
+            },
+            GridMenuAction("compress", "Compress", Icons.Default.FolderZip) {
+                scope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val dir = NManagerStorage.extractedApkDir(context)
+                            val outZip = File(dir, "${app.packageName}_v${app.versionName}.zip")
+                            ZipOutputStream(FileOutputStream(outZip)).use { zos ->
+                                zos.putNextEntry(ZipEntry("base.apk"))
+                                app.baseApkFile.inputStream().use { it.copyTo(zos) }
+                                zos.closeEntry()
+                                app.splitApks.forEach { split ->
+                                    zos.putNextEntry(ZipEntry("${split.splitName}.apk"))
+                                    split.file.inputStream().use { it.copyTo(zos) }
+                                    zos.closeEntry()
+                                }
+                            }
+                            outZip
+                        }
+                    }
+                    res.onSuccess { viewModel.showToast("Compressed: ${it.name}") }
+                        .onFailure { viewModel.showToast("Compress failed: ${it.message}") }
+                }
+            },
+            GridMenuAction("properties", "Properties", Icons.Default.Info) {
+                selectedApp = app
+            },
+            GridMenuAction("share", "Share", Icons.Default.Share) {
+                scope.launch {
+                    runCatching {
+                        val shareFile = InstalledAppsEngine.prepareShareableApkCopy(context, app.baseApkFile, "${app.packageName}_v${app.versionName}")
+                        val uri = FileProvider.getUriForFile(context, "com.niamo.nmanager.fileprovider", shareFile)
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/vnd.android.package-archive"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(intent, "Share ${app.appName}"))
+                    }.onFailure { viewModel.showToast("Share failed: ${it.message}") }
+                }
+            },
+            GridMenuAction("view_apk", "View APK", Icons.Default.Visibility) {
+                viewModel.closeViewer()
+                viewModel.selectTopSection(TopSection.FILES)
+                viewModel.openApkInPane(PaneSide.LEFT, app.baseApkFile)
+            },
+            GridMenuAction("sign_apk", "Sign APK", Icons.Default.Draw) {
+                viewModel.openViewer(ActiveViewer.ApkSignerTool(app.baseApkFile))
+            },
+            GridMenuAction("open_with", "Open with…", Icons.Default.Archive) {
+                openWithApp = app
+            },
+            GridMenuAction("bookmark", "Add to bookmarks", Icons.Default.BookmarkAdd) {
+                viewModel.addBookmarkForFile(app.baseApkFile, app.appName, favorite = true)
+            }
+        )
+        TwoColumnActionMenuDialog(
+            actions = actions,
+            headerTitle = app.appName,
+            headerSubtitle = "${app.packageName} • v${app.versionName}",
+            onDismiss = { longPressApp = null },
+            testTag = "installed_app_long_press_menu"
+        )
+    }
+
+    extractTargetApp?.let { chosen ->
+        MtExtractApkDialog(
+            apkFile = chosen.baseApkFile,
+            report = null,
+            installedInfo = chosen,
+            viewModel = viewModel,
+            onDismiss = { extractTargetApp = null }
+        )
+    }
+
+    openWithApp?.let { chosen ->
+        OpenWithChooserDialog(
+            title = chosen.appName,
+            options = listOf(
+                "DEX Editor plus" to { viewModel.openViewer(ActiveViewer.DexAnalyzer(chosen.baseApkFile)) },
+                "Manifest Editor" to { viewModel.openViewer(ActiveViewer.ManifestEditor(chosen.baseApkFile)) },
+                "ARSC / Resources Inspector" to { viewModel.openViewer(ActiveViewer.ApkInspector(chosen.baseApkFile, initialTab = 2)) },
+                "Clone APK" to { viewModel.openViewer(ActiveViewer.CloneApkTool(chosen.baseApkFile)) },
+                "Optimize APK" to { viewModel.openViewer(ActiveViewer.OptimizeApkTool(chosen.baseApkFile)) },
+                "Signature Information" to { viewModel.openViewer(ActiveViewer.SignatureViewer(chosen.baseApkFile)) }
+            ),
+            onDismiss = { openWithApp = null }
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MtInstalledAppRow(app: InstalledAppInfo, onClick: () -> Unit) {
+private fun MtInstalledAppRow(
+    app: InstalledAppInfo,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
     val context = LocalContext.current
     val iconBitmap by produceState<Bitmap?>(initialValue = null, app.packageName) {
         value = withContext(Dispatchers.IO) {
@@ -299,7 +471,7 @@ private fun MtInstalledAppRow(app: InstalledAppInfo, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 58.dp)
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("installed_app_${app.packageName}"),
         verticalAlignment = Alignment.CenterVertically
@@ -316,10 +488,10 @@ private fun MtInstalledAppRow(app: InstalledAppInfo, onClick: () -> Unit) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .background(Color(0xFF1F3D34), RoundedCornerShape(8.dp)),
+                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(8.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Android, contentDescription = app.appName, tint = Color(0xFF4ADE80))
+                Icon(Icons.Default.Android, contentDescription = app.appName, tint = MaterialTheme.colorScheme.primary)
             }
         }
 
@@ -340,7 +512,7 @@ private fun MtInstalledAppRow(app: InstalledAppInfo, onClick: () -> Unit) {
                     Text(
                         text = "SPLIT +${formatAppCompactSize(splitBytes)}",
                         fontSize = 11.sp,
-                        color = Color(0xFF4BA3FF),
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Medium
                     )
                 }

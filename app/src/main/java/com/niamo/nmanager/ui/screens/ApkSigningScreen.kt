@@ -81,6 +81,7 @@ import com.niamo.nmanager.apk.ApkSigningEngine
 import com.niamo.nmanager.apk.SignatureStatus
 import com.niamo.nmanager.apk.SigningSchemePreset
 import com.niamo.nmanager.filesystem.FileManagerRepository
+import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.navigation.TopSection
 import com.niamo.nmanager.ui.NManagerViewModel
@@ -92,7 +93,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val SignAccentTeal = Color(0xFF00BFA5)
+private val SignAccentTeal: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
 
 @Composable
 fun ApkSigningScreen(initialApkFile: File?, viewModel: NManagerViewModel) {
@@ -257,10 +259,10 @@ fun ApkSigningScreen(initialApkFile: File?, viewModel: NManagerViewModel) {
                                         modifier = Modifier
                                             .size(48.dp)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(Color(0xFF1F3D34)),
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Icon(Icons.Default.Android, contentDescription = null, tint = Color(0xFF4ADE80))
+                                        Icon(Icons.Default.Android, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     }
                                 }
                                 Spacer(Modifier.width(12.dp))
@@ -477,7 +479,7 @@ fun ApkSigningScreen(initialApkFile: File?, viewModel: NManagerViewModel) {
                                         if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk"
                                     }
                                     val outDir = if (saveToWorkspace || apk.parentFile?.canWrite() != true) {
-                                        File(viewModel.fileRepo.appWorkspaceDir, "SignedAPKs").apply { mkdirs() }
+                                        NManagerStorage.signedApkDir(context)
                                     } else {
                                         apk.parentFile!!
                                     }
@@ -659,7 +661,7 @@ fun ApkSigningScreen(initialApkFile: File?, viewModel: NManagerViewModel) {
                                     )
                                 }
                                 val previewOutDir = if (saveToWorkspace || selectedApk?.parentFile?.canWrite() != true) {
-                                    File(viewModel.fileRepo.appWorkspaceDir, "SignedAPKs")
+                                    NManagerStorage.signedApkDir(context)
                                 } else {
                                     selectedApk!!.parentFile!!
                                 }

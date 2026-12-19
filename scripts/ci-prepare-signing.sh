@@ -55,12 +55,27 @@ if [[ "${MODE_INPUT}" == "unsigned" ]]; then
   exit 0
 fi
 
+if [[ "${MODE_INPUT}" == "personal" ]]; then
+  if [[ -z "${KEYSTORE_BASE64:-}" || -z "${STORE_PASSWORD:-}" || -z "${KEY_ALIAS:-}" ]]; then
+    echo "ERROR: signing_mode='personal' requires GitHub Secrets: KEYSTORE_BASE64, STORE_PASSWORD, and KEY_ALIAS." >&2
+    exit 1
+  fi
+fi
+
 if [[ -n "${KEYSTORE_BASE64:-}" && -n "${STORE_PASSWORD:-}" && -n "${KEY_ALIAS:-}" ]]; then
   PERSONAL_KS="${OUT_DIR}/personal-release.jks"
-  echo "${KEYSTORE_BASE64}" | base64 --decode > "${PERSONAL_KS}"
-  chmod 600 "${PERSONAL_KS}"
   mask_secret "${STORE_PASSWORD}"
   mask_secret "${KEY_PASSWORD:-$STORE_PASSWORD}"
+  echo "${KEYSTORE_BASE64}" | tr -d ' \t\r\n' | base64 --decode > "${PERSONAL_KS}"
+  if [[ ! -s "${PERSONAL_KS}" ]]; then
+    echo "ERROR: Decoded personal keystore is empty. Check KEYSTORE_BASE64 secret." >&2
+    exit 1
+  fi
+  chmod 600 "${PERSONAL_KS}"
+  if ! keytool -list -keystore "${PERSONAL_KS}" -storepass "${STORE_PASSWORD}" -alias "${KEY_ALIAS}" >/dev/null 2>&1; then
+    echo "ERROR: Failed to verify KEY_ALIAS '${KEY_ALIAS}' in personal keystore. Verify STORE_PASSWORD and KEY_ALIAS." >&2
+    exit 1
+  fi
 
   export_env "MR_TK_SIGNING_MODE" "personal"
   export_env "MR_TK_RELEASE_KEYSTORE_PATH" "${PERSONAL_KS}"
@@ -68,7 +83,7 @@ if [[ -n "${KEYSTORE_BASE64:-}" && -n "${STORE_PASSWORD:-}" && -n "${KEY_ALIAS:-
   export_env "MR_TK_RELEASE_KEY_ALIAS" "${KEY_ALIAS}"
   export_env "MR_TK_RELEASE_KEY_PASSWORD" "${KEY_PASSWORD:-$STORE_PASSWORD}"
   export_env "KEYSTORE_PATH" "${PERSONAL_KS}"
-  echo "[Mr TK CI] Signing mode: PERSONAL release keystore loaded from GitHub Secrets."
+  echo "[Mr TK CI] Signing mode: PERSONAL release keystore verified and loaded from GitHub Secrets."
   exit 0
 fi
 

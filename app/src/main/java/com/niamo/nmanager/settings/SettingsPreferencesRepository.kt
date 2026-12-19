@@ -11,6 +11,14 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -59,6 +67,54 @@ enum class SplashAnimationStyle(val label: String) {
     SPIN_IN("Rotate Scale")
 }
 
+enum class StartupPathMode(val label: String) {
+    LAST_PATH("Last path"),
+    HOME("Home"),
+    INTERNAL_STORAGE("Internal Storage"),
+    DOWNLOADS("Downloads"),
+    NMANAGER_FOLDER("N Manager Folder"),
+    WORKSPACE("Workspace")
+}
+
+enum class ProgressbarAnimationStyle(val label: String) {
+    PULSE("Pulse"),
+    SPIN("Spin"),
+    WAVE("Wave"),
+    LINEAR("Linear")
+}
+
+enum class LauncherIconBgStyle(val label: String) {
+    LIGHT("Light background (adaptive)"),
+    DARK("Dark background (adaptive)"),
+    NONE("No background (affected by system)")
+}
+
+enum class LauncherIconColorPreset(val id: String, val label: String, val hex: Long) {
+    DEFAULT("DEFAULT", "Default", 0xFF7C3AED),
+    OCEAN("OCEAN", "Ocean", 0xFF0284C7),
+    EMERALD("EMERALD", "Emerald", 0xFF10B981),
+    CRIMSON("CRIMSON", "Crimson", 0xFFE11D48),
+    VIOLET("VIOLET", "Violet", 0xFF7C3AED),
+    AMBER("AMBER", "Amber", 0xFFD97706)
+}
+
+data class RegexSmaliSnippet(
+    val id: String,
+    val name: String,
+    val pattern: String,
+    val replacement: String,
+    val description: String = ""
+)
+
+val DEFAULT_ACTION_MENU_ORDER: List<String> = listOf(
+    "copy", "move",
+    "link", "rename",
+    "delete", "compress",
+    "properties", "share",
+    "extract_to", "sign_file",
+    "open_with", "bookmark"
+)
+
 data class NManagerSettings(
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val selectedThemeId: String = ThemeCatalog.DEFAULT_THEME_ID,
@@ -100,7 +156,38 @@ data class NManagerSettings(
     val languageCode: String = "en",
     val appLockEnabled: Boolean = false,
     val appLockPinHash: String = "",
-    val hideInRecents: Boolean = false
+    val fingerprintUnlockEnabled: Boolean = false,
+    val fingerprintConfirmedSteps: Int = 0,
+    val faceUnlockEnabled: Boolean = false,
+    val faceConfirmedSteps: Int = 0,
+    val pinReenterOnSensitive: Boolean = false,
+    val hideInRecents: Boolean = false,
+    val leftStartupPathMode: String = StartupPathMode.LAST_PATH.name,
+    val rightStartupPathMode: String = StartupPathMode.LAST_PATH.name,
+    val lastLeftPath: String = "",
+    val lastRightPath: String = "",
+    val actionMenuOrderCsv: String = "",
+    val launcherIconBgStyle: String = LauncherIconBgStyle.LIGHT.name,
+    val launcherIconColorId: String = LauncherIconColorPreset.VIOLET.id,
+    val launcherIconFollowTheme: Boolean = true,
+    val progressbarAnimationStyle: String = ProgressbarAnimationStyle.PULSE.name,
+    val regexSmaliSnippetsJson: String = "[]",
+    // Profile & Personalization
+    val profileName: String = "N Manager User",
+    val profileLogoPath: String = "",
+    // N Music System
+    val nMusicEnabled: Boolean = true,
+    val nMusicPlaylistJson: String = "[]",
+    val nMusicLastIndex: Int = 0,
+    // N Games
+    val nGamesSoundEnabled: Boolean = true,
+    val nGamesScoresJson: String = "{}",
+    val nGamesPlayTimeSeconds: Long = 0L,
+    // N Cleaner & N Threat Scanner history / local signature overrides
+    val cleanerHistoryJson: String = "[]",
+    val scannerHistoryJson: String = "[]",
+    val customMalwareHashesJson: String = "[]",
+    val trustedFileHashesJson: String = "[]"
 )
 
 class SettingsPreferencesRepository(private val context: Context) {
@@ -145,7 +232,34 @@ class SettingsPreferencesRepository(private val context: Context) {
         val LANGUAGE_CODE = stringPreferencesKey("language_code")
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
+        val FINGERPRINT_ENABLED = booleanPreferencesKey("fingerprint_unlock_enabled")
+        val FINGERPRINT_STEPS = intPreferencesKey("fingerprint_confirmed_steps")
+        val FACE_ENABLED = booleanPreferencesKey("face_unlock_enabled")
+        val FACE_STEPS = intPreferencesKey("face_confirmed_steps")
+        val PIN_REENTER_SENSITIVE = booleanPreferencesKey("pin_reenter_sensitive")
         val HIDE_IN_RECENTS = booleanPreferencesKey("hide_in_recents")
+        val LEFT_STARTUP_MODE = stringPreferencesKey("left_startup_path_mode")
+        val RIGHT_STARTUP_MODE = stringPreferencesKey("right_startup_path_mode")
+        val LAST_LEFT_PATH = stringPreferencesKey("last_left_path")
+        val LAST_RIGHT_PATH = stringPreferencesKey("last_right_path")
+        val ACTION_MENU_ORDER = stringPreferencesKey("action_menu_order_csv")
+        val ICON_BG_STYLE = stringPreferencesKey("launcher_icon_bg_style")
+        val ICON_COLOR_ID = stringPreferencesKey("launcher_icon_color_id")
+        val ICON_FOLLOW_THEME = booleanPreferencesKey("launcher_icon_follow_theme")
+        val PROGRESS_ANIM = stringPreferencesKey("progressbar_animation_style")
+        val REGEX_SNIPPETS = stringPreferencesKey("regex_smali_snippets_json")
+        val PROFILE_NAME = stringPreferencesKey("profile_name")
+        val PROFILE_LOGO_PATH = stringPreferencesKey("profile_logo_path")
+        val NMUSIC_ENABLED = booleanPreferencesKey("nmusic_enabled")
+        val NMUSIC_PLAYLIST = stringPreferencesKey("nmusic_playlist_json")
+        val NMUSIC_LAST_INDEX = intPreferencesKey("nmusic_last_index")
+        val NGAMES_SOUND = booleanPreferencesKey("ngames_sound_enabled")
+        val NGAMES_SCORES = stringPreferencesKey("ngames_scores_json")
+        val NGAMES_PLAY_TIME = longPreferencesKey("ngames_play_time_sec")
+        val CLEANER_HISTORY = stringPreferencesKey("cleaner_history_json")
+        val SCANNER_HISTORY = stringPreferencesKey("scanner_history_json")
+        val CUSTOM_MALWARE_HASHES = stringPreferencesKey("custom_malware_hashes_json")
+        val TRUSTED_FILE_HASHES = stringPreferencesKey("trusted_file_hashes_json")
     }
 
     private fun decodeFrom(prefs: Preferences): NManagerSettings {
@@ -191,7 +305,34 @@ class SettingsPreferencesRepository(private val context: Context) {
             languageCode = prefs[Keys.LANGUAGE_CODE] ?: default.languageCode,
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: default.appLockEnabled,
             appLockPinHash = prefs[Keys.APP_LOCK_PIN_HASH] ?: default.appLockPinHash,
-            hideInRecents = prefs[Keys.HIDE_IN_RECENTS] ?: default.hideInRecents
+            fingerprintUnlockEnabled = prefs[Keys.FINGERPRINT_ENABLED] ?: default.fingerprintUnlockEnabled,
+            fingerprintConfirmedSteps = (prefs[Keys.FINGERPRINT_STEPS] ?: default.fingerprintConfirmedSteps).coerceIn(0, 3),
+            faceUnlockEnabled = prefs[Keys.FACE_ENABLED] ?: default.faceUnlockEnabled,
+            faceConfirmedSteps = (prefs[Keys.FACE_STEPS] ?: default.faceConfirmedSteps).coerceIn(0, 3),
+            pinReenterOnSensitive = prefs[Keys.PIN_REENTER_SENSITIVE] ?: default.pinReenterOnSensitive,
+            hideInRecents = prefs[Keys.HIDE_IN_RECENTS] ?: default.hideInRecents,
+            leftStartupPathMode = prefs[Keys.LEFT_STARTUP_MODE] ?: default.leftStartupPathMode,
+            rightStartupPathMode = prefs[Keys.RIGHT_STARTUP_MODE] ?: default.rightStartupPathMode,
+            lastLeftPath = prefs[Keys.LAST_LEFT_PATH] ?: default.lastLeftPath,
+            lastRightPath = prefs[Keys.LAST_RIGHT_PATH] ?: default.lastRightPath,
+            actionMenuOrderCsv = prefs[Keys.ACTION_MENU_ORDER] ?: default.actionMenuOrderCsv,
+            launcherIconBgStyle = prefs[Keys.ICON_BG_STYLE] ?: default.launcherIconBgStyle,
+            launcherIconColorId = prefs[Keys.ICON_COLOR_ID] ?: default.launcherIconColorId,
+            launcherIconFollowTheme = prefs[Keys.ICON_FOLLOW_THEME] ?: default.launcherIconFollowTheme,
+            progressbarAnimationStyle = prefs[Keys.PROGRESS_ANIM] ?: default.progressbarAnimationStyle,
+            regexSmaliSnippetsJson = prefs[Keys.REGEX_SNIPPETS] ?: default.regexSmaliSnippetsJson,
+            profileName = prefs[Keys.PROFILE_NAME] ?: default.profileName,
+            profileLogoPath = prefs[Keys.PROFILE_LOGO_PATH] ?: default.profileLogoPath,
+            nMusicEnabled = prefs[Keys.NMUSIC_ENABLED] ?: default.nMusicEnabled,
+            nMusicPlaylistJson = prefs[Keys.NMUSIC_PLAYLIST] ?: default.nMusicPlaylistJson,
+            nMusicLastIndex = (prefs[Keys.NMUSIC_LAST_INDEX] ?: default.nMusicLastIndex).coerceAtLeast(0),
+            nGamesSoundEnabled = prefs[Keys.NGAMES_SOUND] ?: default.nGamesSoundEnabled,
+            nGamesScoresJson = prefs[Keys.NGAMES_SCORES] ?: default.nGamesScoresJson,
+            nGamesPlayTimeSeconds = (prefs[Keys.NGAMES_PLAY_TIME] ?: default.nGamesPlayTimeSeconds).coerceAtLeast(0L),
+            cleanerHistoryJson = prefs[Keys.CLEANER_HISTORY] ?: default.cleanerHistoryJson,
+            scannerHistoryJson = prefs[Keys.SCANNER_HISTORY] ?: default.scannerHistoryJson,
+            customMalwareHashesJson = prefs[Keys.CUSTOM_MALWARE_HASHES] ?: default.customMalwareHashesJson,
+            trustedFileHashesJson = prefs[Keys.TRUSTED_FILE_HASHES] ?: default.trustedFileHashesJson
         )
     }
 
@@ -240,7 +381,34 @@ class SettingsPreferencesRepository(private val context: Context) {
             prefs[Keys.LANGUAGE_CODE] = next.languageCode
             prefs[Keys.APP_LOCK_ENABLED] = next.appLockEnabled
             prefs[Keys.APP_LOCK_PIN_HASH] = next.appLockPinHash
+            prefs[Keys.FINGERPRINT_ENABLED] = next.fingerprintUnlockEnabled
+            prefs[Keys.FINGERPRINT_STEPS] = next.fingerprintConfirmedSteps.coerceIn(0, 3)
+            prefs[Keys.FACE_ENABLED] = next.faceUnlockEnabled
+            prefs[Keys.FACE_STEPS] = next.faceConfirmedSteps.coerceIn(0, 3)
+            prefs[Keys.PIN_REENTER_SENSITIVE] = next.pinReenterOnSensitive
             prefs[Keys.HIDE_IN_RECENTS] = next.hideInRecents
+            prefs[Keys.LEFT_STARTUP_MODE] = next.leftStartupPathMode
+            prefs[Keys.RIGHT_STARTUP_MODE] = next.rightStartupPathMode
+            prefs[Keys.LAST_LEFT_PATH] = next.lastLeftPath
+            prefs[Keys.LAST_RIGHT_PATH] = next.lastRightPath
+            prefs[Keys.ACTION_MENU_ORDER] = next.actionMenuOrderCsv
+            prefs[Keys.ICON_BG_STYLE] = next.launcherIconBgStyle
+            prefs[Keys.ICON_COLOR_ID] = next.launcherIconColorId
+            prefs[Keys.ICON_FOLLOW_THEME] = next.launcherIconFollowTheme
+            prefs[Keys.PROGRESS_ANIM] = next.progressbarAnimationStyle
+            prefs[Keys.REGEX_SNIPPETS] = next.regexSmaliSnippetsJson
+            prefs[Keys.PROFILE_NAME] = next.profileName
+            prefs[Keys.PROFILE_LOGO_PATH] = next.profileLogoPath
+            prefs[Keys.NMUSIC_ENABLED] = next.nMusicEnabled
+            prefs[Keys.NMUSIC_PLAYLIST] = next.nMusicPlaylistJson
+            prefs[Keys.NMUSIC_LAST_INDEX] = next.nMusicLastIndex.coerceAtLeast(0)
+            prefs[Keys.NGAMES_SOUND] = next.nGamesSoundEnabled
+            prefs[Keys.NGAMES_SCORES] = next.nGamesScoresJson
+            prefs[Keys.NGAMES_PLAY_TIME] = next.nGamesPlayTimeSeconds.coerceAtLeast(0L)
+            prefs[Keys.CLEANER_HISTORY] = next.cleanerHistoryJson
+            prefs[Keys.SCANNER_HISTORY] = next.scannerHistoryJson
+            prefs[Keys.CUSTOM_MALWARE_HASHES] = next.customMalwareHashesJson
+            prefs[Keys.TRUSTED_FILE_HASHES] = next.trustedFileHashesJson
         }
     }
 
@@ -316,6 +484,57 @@ class SettingsPreferencesRepository(private val context: Context) {
             return MessageDigest.getInstance("SHA-256")
                 .digest(salted.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
+        }
+
+        fun parseActionMenuOrder(csv: String): List<String> {
+            val allowed = DEFAULT_ACTION_MENU_ORDER.toSet()
+            val parsed = csv.split(',')
+                .map { it.trim() }
+                .filter { it in allowed }
+                .distinct()
+            val missing = DEFAULT_ACTION_MENU_ORDER.filter { it !in parsed }
+            return parsed + missing
+        }
+
+        fun serializeActionMenuOrder(order: List<String>): String {
+            val allowed = DEFAULT_ACTION_MENU_ORDER.toSet()
+            val cleaned = order.filter { it in allowed }.distinct()
+            val missing = DEFAULT_ACTION_MENU_ORDER.filter { it !in cleaned }
+            return (cleaned + missing).joinToString(",")
+        }
+
+        fun encodeRegexSnippets(list: List<RegexSmaliSnippet>): String {
+            val arr = buildJsonArray {
+                list.forEach { s ->
+                    add(buildJsonObject {
+                        put("id", s.id)
+                        put("name", s.name)
+                        put("pattern", s.pattern)
+                        put("replacement", s.replacement)
+                        put("description", s.description)
+                    })
+                }
+            }
+            return arr.toString()
+        }
+
+        fun decodeRegexSnippets(json: String?): List<RegexSmaliSnippet> {
+            if (json.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val arr = Json.parseToJsonElement(json) as? JsonArray ?: return emptyList()
+                arr.mapIndexedNotNull { i, el ->
+                    val o = el as? JsonObject ?: return@mapIndexedNotNull null
+                    val id = o["id"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: "snip_$i"
+                    val name = o["name"]?.jsonPrimitive?.contentOrNull?.ifBlank { null } ?: "Pattern ${i + 1}"
+                    RegexSmaliSnippet(
+                        id = id,
+                        name = name,
+                        pattern = o["pattern"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        replacement = o["replacement"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        description = o["description"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    )
+                }
+            }.getOrDefault(emptyList())
         }
     }
 }

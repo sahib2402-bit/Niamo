@@ -83,7 +83,7 @@ fun AppIconStudioScreen(viewModel: NManagerViewModel) {
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text("App Icon Studio", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("12 original AI-generated N Manager logos", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Default / Current + 12 original N Manager logos", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 IconButton(
                     onClick = {
@@ -237,7 +237,7 @@ fun AppIconStudioScreen(viewModel: NManagerViewModel) {
                             }
                         }
                         Text("Default", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text("Classic", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Text(if (isActive) "Current" else "Original", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
                 }
             }

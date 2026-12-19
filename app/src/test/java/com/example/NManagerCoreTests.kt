@@ -3,6 +3,8 @@ package com.example
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import com.niamo.nmanager.archive.ArchiveEngine
@@ -43,7 +45,7 @@ class NManagerCoreTests {
 
         composeRule.setContent { NManagerRoot() }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("N Manager").assertExists()
+        composeRule.onAllNodesWithText("N Manager").onFirst().assertExists()
     }
 
     @Test

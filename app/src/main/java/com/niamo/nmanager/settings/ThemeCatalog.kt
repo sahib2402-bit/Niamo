@@ -89,6 +89,8 @@ object ThemeCatalog {
         NManagerThemeDefinition("sunset_orange", "Sunset Orange", "Vibrant", true, 0xFFFB923C, 0xFFFACC15, 0xFF1A0F07, 0xFF26170C, 0xFF352112, 0xFF20130A, 0xFF3C2514, 0xFFFFF3E6, 0xFFE0B490, 0xFF6A4020, 0xFF4A2B14, 0xFF120A04),
         // 9. Rose Pink
         NManagerThemeDefinition("rose_pink", "Rose Pink", "Vibrant", true, 0xFFF472B6, 0xFFFB7185, 0xFF1B0A14, 0xFF27101E, 0xFF36182A, 0xFF210D19, 0xFF3D1B30, 0xFFFDF2F8, 0xFFE0A3C3, 0xFF6B2D50, 0xFF4A1D37, 0xFF13060D),
+        // 9b. White & Violet
+        NManagerThemeDefinition("white_violet", "White & Violet", "Light", false, 0xFF7C3AED, 0xFF9333EA, 0xFFF8F6FF, 0xFFFFFFFF, 0xFFF1ECFE, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF1E1B2E, 0xFF5B5470, 0xFFD6CCF0, 0xFFE9E2FA, 0xFFFAF8FF),
         // 10. Arctic White
         NManagerThemeDefinition("arctic_white", "Arctic White", "Light", false, 0xFF0284C7, 0xFF0EA5E9, 0xFFF8FAFC, 0xFFFFFFFF, 0xFFEEF2F6, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF0F172A, 0xFF475569, 0xFFCBD5E1, 0xFFE2E8F0, 0xFFF1F5F9),
         // 11. Silver Glass

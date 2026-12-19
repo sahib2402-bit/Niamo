@@ -1,6 +1,6 @@
 # N Manager — গিটহাব অটো বিল্ড সিস্টেম (Owner: Mr TK)
 
-**N Manager** একটি সম্পূর্ণ নেটিভ অ্যান্ড্রয়েড ডুয়াল-পেইন ফাইল ম্যানেজার এবং APK ইঞ্জিনিয়ারিং টুলকিট (`com.niamo.nmanager`, ভার্সন `1.0.0`)। এই প্রজেক্টে কোনো ম্যানুয়াল কোড ছাড়াই **Mr TK GitHub Actions Auto Build System** যুক্ত করা হয়েছে।
+**N Manager** একটি সম্পূর্ণ নেটিভ অ্যান্ড্রয়েড ডুয়াল-পেইন ফাইল ম্যানেজার, APK ইঞ্জিনিয়ারিং টুলকিট, **N Cleaner**, **N Threat Scanner**, **N Protection Studio**, **১০টি অফলাইন N Games**, **N Music** (Media3 + Dynamic Island) এবং **Profile Personalization** (`com.niamo.nmanager`, ভার্সন `1.0.0`)। এই প্রজেক্টে কোনো ম্যানুয়াল কোড ছাড়াই **Mr TK GitHub Actions Auto Build System** যুক্ত করা হয়েছে।
 
 ## শনাক্তকৃত প্রজেক্ট কম্প্যাটিবিলিটি
 

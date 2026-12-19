@@ -70,6 +70,7 @@ import com.niamo.nmanager.apk.ApkOptimizeResult
 import com.niamo.nmanager.apk.ApkSigningEngine
 import com.niamo.nmanager.apk.UnusedResourceCandidate
 import com.niamo.nmanager.filesystem.FileManagerRepository
+import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.navigation.TopSection
 import com.niamo.nmanager.ui.NManagerViewModel
@@ -80,7 +81,8 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
-private val OptimizeAccentTeal = Color(0xFF00BFA5)
+private val OptimizeAccentTeal: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
 
 @Composable
 fun OptimizeApkScreen(apkFile: File, viewModel: NManagerViewModel) {
@@ -113,9 +115,8 @@ fun OptimizeApkScreen(apkFile: File, viewModel: NManagerViewModel) {
         loadingInfo = false
     }
 
-    val outDir = remember(apkFile.absolutePath) {
-        apkFile.parentFile?.takeIf { it.canWrite() }
-            ?: File(viewModel.fileRepo.appWorkspaceDir, "OptimizedAPKs")
+    val outDir = remember(context) {
+        NManagerStorage.optimizedApkDir(context)
     }
     val outputApk = remember(outDir, apkFile.nameWithoutExtension) {
         File(outDir, "${apkFile.nameWithoutExtension}_optimized.apk")
@@ -187,10 +188,10 @@ fun OptimizeApkScreen(apkFile: File, viewModel: NManagerViewModel) {
                                 modifier = Modifier
                                     .size(52.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF1F3D34)),
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.Android, contentDescription = null, tint = Color(0xFF4ADE80))
+                                Icon(Icons.Default.Android, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                         Spacer(Modifier.width(12.dp))
@@ -349,7 +350,7 @@ fun OptimizeApkScreen(apkFile: File, viewModel: NManagerViewModel) {
                             verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = Color(0xFF4BA3FF), modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                 Text("Compatibility Check", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             }
                             notes.forEach { note ->

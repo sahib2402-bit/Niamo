@@ -22,10 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,6 +46,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +54,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
+import com.niamo.nmanager.security.BiometricAuthHelper
+import com.niamo.nmanager.security.BiometricModality
 import com.niamo.nmanager.settings.LauncherIconCatalog
 import com.niamo.nmanager.settings.NManagerSettings
 import com.niamo.nmanager.settings.SettingsPreferencesRepository
@@ -175,10 +182,36 @@ fun SplashScreenOverlay(
 @Composable
 fun AppLockOverlay(
     expectedPinHash: String,
+    fingerprintEnabled: Boolean = false,
+    faceEnabled: Boolean = false,
     onUnlocked: () -> Unit
 ) {
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
     var pinInput by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val fpCap = remember(context, fingerprintEnabled) {
+        if (fingerprintEnabled) BiometricAuthHelper.checkCapability(context, BiometricModality.FINGERPRINT) else null
+    }
+    val faceCap = remember(context, faceEnabled) {
+        if (faceEnabled) BiometricAuthHelper.checkCapability(context, BiometricModality.FACE) else null
+    }
+
+    fun launchBiometric(modality: BiometricModality) {
+        val act = activity ?: run {
+            errorMsg = "Biometric prompt is unavailable in this screen."
+            return
+        }
+        BiometricAuthHelper.promptAuthenticate(
+            activity = act,
+            title = "Unlock N Manager",
+            subtitle = "Confirm with ${modality.label.lowercase()} biometric",
+            negativeButtonText = "Use PIN",
+            onSuccess = onUnlocked,
+            onError = { msg -> errorMsg = msg }
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -210,7 +243,12 @@ fun AppLockOverlay(
                     Icon(Icons.Default.Lock, contentDescription = "Locked", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
                 }
                 Text("N Manager Locked", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Enter your local PIN to continue.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (fingerprintEnabled || faceEnabled) "Enter your PIN or use biometric unlock to continue."
+                    else "Enter your local PIN to continue.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedTextField(
                     value = pinInput,
                     onValueChange = { pinInput = it.filter(Char::isDigit).take(8); errorMsg = null },
@@ -233,7 +271,34 @@ fun AppLockOverlay(
                     },
                     modifier = Modifier.fillMaxWidth().testTag("app_lock_unlock_btn")
                 ) {
-                    Text("Unlock")
+                    Text("Unlock with PIN")
+                }
+                if ((fpCap?.canPrompt == true) || (faceCap?.canPrompt == true)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (fpCap?.canPrompt == true) {
+                            OutlinedButton(
+                                onClick = { launchBiometric(BiometricModality.FINGERPRINT) },
+                                modifier = Modifier.weight(1f).testTag("app_lock_fingerprint_btn")
+                            ) {
+                                Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Fingerprint", maxLines = 1)
+                            }
+                        }
+                        if (faceCap?.canPrompt == true) {
+                            OutlinedButton(
+                                onClick = { launchBiometric(BiometricModality.FACE) },
+                                modifier = Modifier.weight(1f).testTag("app_lock_face_btn")
+                            ) {
+                                Icon(Icons.Default.Face, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Face", maxLines = 1)
+                            }
+                        }
+                    }
                 }
             }
         }

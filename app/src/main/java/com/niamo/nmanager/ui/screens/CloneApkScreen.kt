@@ -73,6 +73,7 @@ import com.niamo.nmanager.apk.ApkCloneResult
 import com.niamo.nmanager.apk.ApkInspectionReport
 import com.niamo.nmanager.apk.SigningSchemePreset
 import com.niamo.nmanager.filesystem.FileManagerRepository
+import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.navigation.TopSection
 import com.niamo.nmanager.ui.NManagerViewModel
@@ -84,7 +85,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val CloneAccentBlue = Color(0xFF4BA3FF)
+private val CloneAccentBlue: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
 
 @Composable
 fun CloneApkScreen(apkFile: File, viewModel: NManagerViewModel) {
@@ -131,9 +133,8 @@ fun CloneApkScreen(apkFile: File, viewModel: NManagerViewModel) {
         else ApkCloneEngine.validatePackageName(newPackageName, originalPkg)
     }
 
-    val outDir = remember(apkFile.absolutePath) {
-        apkFile.parentFile?.takeIf { it.canWrite() }
-            ?: File(viewModel.fileRepo.appWorkspaceDir, "ClonedAPKs")
+    val outDir = remember(context) {
+        NManagerStorage.clonedApkDir(context)
     }
     val previewOutputApk = remember(outDir, newPackageName, apkFile.nameWithoutExtension) {
         val safeName = newPackageName.trim().ifBlank { "${apkFile.nameWithoutExtension}_clone" }
@@ -207,10 +208,10 @@ fun CloneApkScreen(apkFile: File, viewModel: NManagerViewModel) {
                                 modifier = Modifier
                                     .size(52.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF1F3D34)),
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Default.Android, contentDescription = null, tint = Color(0xFF4ADE80))
+                                Icon(Icons.Default.Android, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             }
                         }
                         Spacer(Modifier.width(12.dp))

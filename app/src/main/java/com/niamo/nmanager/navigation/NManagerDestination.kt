@@ -47,6 +47,12 @@ sealed interface ActiveViewer {
         val mode: ProtectionMode,
         val initialApkFile: File? = null
     ) : ActiveViewer
+
+    // New Suite Modules: Cleaner, Threat Scanner, Offline Games, Music System
+    data object NCleaner : ActiveViewer
+    data class NThreatScanner(val initialTargetFile: File? = null) : ActiveViewer
+    data object NGamesHub : ActiveViewer
+    data object NMusicSettings : ActiveViewer
 }
 
 enum class ProtectionMode(val title: String, val subtitle: String) {

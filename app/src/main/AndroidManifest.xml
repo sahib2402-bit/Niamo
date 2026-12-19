@@ -22,6 +22,19 @@
     <!-- APK installation via official Android package installer -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Biometric unlock (Fingerprint & Face) via AndroidX BiometricPrompt -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- N Music foreground media playback service & optional notification controls -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Optional Usage Access for N Cleaner unused-app analysis (user grants in Settings) -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
     <!-- Shizuku & Android 11+ package visibility (<queries> instead of broad QUERY_ALL_PACKAGES) -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
@@ -254,6 +267,11 @@
             android:enabled="true"
             android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <service
+            android:name="com.niamo.nmanager.music.NMusicPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
     </application>
 
