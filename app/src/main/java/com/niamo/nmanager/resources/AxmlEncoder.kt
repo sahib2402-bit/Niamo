@@ -44,6 +44,7 @@ object AxmlEncoder {
     private const val ANDROID_NS = "http://schemas.android.com/apk/res/android"
 
     private const val TYPE_REFERENCE = 0x01
+    private const val TYPE_ATTRIBUTE = 0x02
     private const val TYPE_STRING = 0x03
     private const val TYPE_INT_DEC = 0x10
     private const val TYPE_INT_HEX = 0x11
@@ -252,9 +253,6 @@ object AxmlEncoder {
         value: String,
         resourceRefToId: Map<String, Int>
     ): Pair<Int, Int> {
-        if (value == "true") return TYPE_INT_BOOLEAN to -1
-        if (value == "false") return TYPE_INT_BOOLEAN to 0
-
         if (value.startsWith("@0x", ignoreCase = true)) {
             value.substring(3).toLongOrNull(16)?.let { return TYPE_REFERENCE to it.toInt() }
         }
@@ -262,6 +260,18 @@ object AxmlEncoder {
             val cleanRef = value.removePrefix("@")
             resourceRefToId[cleanRef]?.let { return TYPE_REFERENCE to it }
         }
+        if (value.startsWith("?0x", ignoreCase = true)) {
+            value.substring(3).toLongOrNull(16)?.let { return TYPE_ATTRIBUTE to it.toInt() }
+        }
+        if (value.startsWith("?")) {
+            val cleanRef = value.removePrefix("?")
+            resourceRefToId[cleanRef]?.let { return TYPE_ATTRIBUTE to it }
+        }
+        if (attrName == "label" || attrName == "versionName") {
+            return TYPE_STRING to 0
+        }
+        if (value == "true") return TYPE_INT_BOOLEAN to -1
+        if (value == "false") return TYPE_INT_BOOLEAN to 0
         if (value.startsWith("#") && (value.length == 7 || value.length == 9)) {
             val hex = value.substring(1)
             hex.toLongOrNull(16)?.let { raw ->

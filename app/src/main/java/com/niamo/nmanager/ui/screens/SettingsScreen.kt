@@ -57,7 +57,11 @@ import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Surface
+import com.niamo.nmanager.stability.CrashLogEntry
+import com.niamo.nmanager.stability.CrashLogManager
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Visibility
@@ -146,6 +150,9 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
     var showProgressAnimDialog by remember { mutableStateOf(false) }
     var showProfileNameDialog by remember { mutableStateOf(false) }
     var showProfileLogoChooser by remember { mutableStateOf(false) }
+    var showCrashLogsDialog by remember { mutableStateOf(false) }
+    var crashLogs by remember { mutableStateOf<List<CrashLogEntry>>(emptyList()) }
+    var selectedCrashBody by remember { mutableStateOf<Pair<String, String>?>(null) }
     var infoDialogTitleAndBody by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val profileGalleryPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -721,6 +728,46 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                     testTag = "settings_debug_info",
                     onClick = { showDebugDialog = true }
                 )
+            }
+        }
+
+        // 6.5 PERFORMANCE & DIAGNOSTICS
+        item {
+            val memSnap = remember(context) { CrashLogManager.inspectMemory(context) }
+            SettingsCard(title = "Performance & Diagnostics", icon = Icons.Default.Speed) {
+                SettingSwitchRow("Reduce Animations (Low-End Mode)", settings.reduceAnimations) { checked ->
+                    scope.launch { viewModel.settingsRepo.update { it.copy(reduceAnimations = checked) } }
+                }
+                Text(
+                    "Heap: ${memSnap.usedHeapMb}/${memSnap.maxHeapMb} MB • System RAM free: ${memSnap.freeSystemMb}/${memSnap.totalSystemMb} MB • LowRAM=${memSnap.isLowRamDevice}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = JetBrainsMonoFamily,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val removed = CrashLogManager.cleanupStaleTempFiles(context, maxAgeMs = 0L)
+                                viewModel.showToast("Cleaned $removed temporary cache item(s).")
+                            }
+                        },
+                        modifier = Modifier.weight(1f).testTag("settings_clean_temp_btn")
+                    ) {
+                        Text("Clean Temp Cache", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                crashLogs = CrashLogManager.listLogs(context)
+                                showCrashLogsDialog = true
+                            }
+                        },
+                        modifier = Modifier.weight(1f).testTag("settings_crash_logs_btn")
+                    ) {
+                        Text("Crash Logs", maxLines = 1)
+                    }
+                }
             }
         }
 
@@ -1347,6 +1394,100 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
             },
             confirmButton = {
                 TextButton(onClick = { showProfileLogoChooser = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showCrashLogsDialog) {
+        AlertDialog(
+            onDismissRequest = { showCrashLogsDialog = false },
+            title = { Text("Crash & Error Logs (${crashLogs.size})") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (crashLogs.isEmpty()) {
+                        Text(
+                            "No crash logs recorded locally.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        crashLogs.forEach { entry ->
+                            Surface(
+                                onClick = {
+                                    scope.launch {
+                                        val fullText = withContext(Dispatchers.IO) {
+                                            runCatching { entry.file.readText() }.getOrDefault(entry.preview)
+                                        }
+                                        selectedCrashBody = entry.title to fullText
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(
+                                        entry.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2
+                                    )
+                                    Text(
+                                        "${entry.file.name} • ${entry.sizeBytes} bytes",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = JetBrainsMonoFamily,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCrashLogsDialog = false }) { Text("Close") }
+            },
+            dismissButton = {
+                if (crashLogs.isNotEmpty()) {
+                    TextButton(onClick = {
+                        scope.launch {
+                            val deleted = CrashLogManager.clearAllLogs(context)
+                            crashLogs = emptyList()
+                            viewModel.showToast("Cleared $deleted crash log(s).")
+                        }
+                    }) { Text("Clear All", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        )
+    }
+
+    selectedCrashBody?.let { (title, body) ->
+        AlertDialog(
+            onDismissRequest = { selectedCrashBody = null },
+            title = { Text(title, maxLines = 2) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        body,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = JetBrainsMonoFamily
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { selectedCrashBody = null }) { Text("Close") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, body)
+                    }
+                    runCatching { context.startActivity(Intent.createChooser(send, "Share crash log")) }
+                }) { Text("Share") }
             }
         )
     }

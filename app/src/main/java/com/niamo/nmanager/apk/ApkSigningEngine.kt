@@ -183,8 +183,15 @@ object ApkSigningEngine {
         runCatching {
             val devKs = defaultDevKeystoreFile(context)
             if (devKs.exists()) {
-                val ks = loadKeyStore(devKs, storePassword)
-                if (ks.containsAlias(alias)) return@runCatching devKs
+                val existingValid = runCatching {
+                    val ks = loadKeyStore(devKs, storePassword)
+                    if (!ks.containsAlias(alias)) return@runCatching false
+                    val cert = ks.getCertificate(alias) as? X509Certificate ?: return@runCatching false
+                    val now = System.currentTimeMillis()
+                    cert.notBefore.time <= now && cert.notAfter.time > now + (24L * 60L * 60L * 1000L)
+                }.getOrDefault(false)
+                if (existingValid) return@runCatching devKs
+                devKs.delete()
             }
             createPkcs12Keystore(
                 outputFile = devKs,
@@ -285,18 +292,35 @@ object ApkSigningEngine {
             outputApk.parentFile?.mkdirs()
             val tempCleanApk = File(outputApk.parentFile, ".clean_${System.currentTimeMillis()}_${inputApk.name}")
             try {
-                stripExistingMetaInfSignatures(inputApk, tempCleanApk)
+                // Read minSdk from APK so ApkSigner embeds compatible v2/v3 signing metadata
+                val apkMinSdk = runCatching {
+                    ZipFile(inputApk).use { zip ->
+                        zip.getEntry("AndroidManifest.xml")?.let { entry ->
+                            val raw = zip.getInputStream(entry).use { it.readBytes() }
+                            AxmlParser.parseManifest(raw).getOrNull()?.minSdk
+                        }
+                    }
+                }.getOrNull()
+
+                // Strip old signatures while enforcing exact 4-byte (resources.arsc) & 4KB/16KB (.so) alignment
+                ApkZipAligner.copyAlignedStrippedApk(
+                    srcApk = inputApk,
+                    dstApk = tempCleanApk,
+                    forceStoreNativeLibs = false
+                )
 
                 val signerConfig = ApkSigner.SignerConfig.Builder(resolvedAlias, privKey, certChain).build()
-                ApkSigner.Builder(listOf(signerConfig))
+                val builder = ApkSigner.Builder(listOf(signerConfig))
                     .setInputApk(tempCleanApk)
                     .setOutputApk(outputApk)
                     .setV1SigningEnabled(v1Enabled)
                     .setV2SigningEnabled(v2Enabled)
                     .setV3SigningEnabled(v3Enabled)
                     .setAlignmentPreserved(true)
-                    .build()
-                    .sign()
+                if (apkMinSdk != null && apkMinSdk > 0) {
+                    builder.setMinSdkVersion(apkMinSdk)
+                }
+                builder.build().sign()
             } finally {
                 tempCleanApk.delete()
             }
@@ -744,37 +768,7 @@ object ApkSigningEngine {
     }
 
     private fun stripExistingMetaInfSignatures(srcApk: File, dstApk: File) {
-        ZipFile(srcApk).use { zip ->
-            ZipOutputStream(FileOutputStream(dstApk)).use { zos ->
-                val entries = zip.entries()
-                while (entries.hasMoreElements()) {
-                    val e = entries.nextElement()
-                    val upper = e.name.uppercase()
-                    if (upper.startsWith("META-INF/") && (
-                            upper.endsWith(".SF") ||
-                                upper.endsWith(".RSA") ||
-                                upper.endsWith(".DSA") ||
-                                upper.endsWith(".EC") ||
-                                upper == "META-INF/MANIFEST.MF"
-                            )
-                    ) {
-                        continue
-                    }
-                    val copyEntry = ZipEntry(e.name)
-                    if (e.method == ZipEntry.STORED && e.size >= 0 && e.crc >= 0) {
-                        copyEntry.method = ZipEntry.STORED
-                        copyEntry.size = e.size
-                        copyEntry.compressedSize = e.size
-                        copyEntry.crc = e.crc
-                    }
-                    zos.putNextEntry(copyEntry)
-                    if (!e.isDirectory) {
-                        zip.getInputStream(e).use { it.copyTo(zos) }
-                    }
-                    zos.closeEntry()
-                }
-            }
-        }
+        ApkZipAligner.copyAlignedStrippedApk(srcApk, dstApk, forceStoreNativeLibs = false)
     }
 
     private fun loadKeyStore(file: File, password: String): KeyStore =

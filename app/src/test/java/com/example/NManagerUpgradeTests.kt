@@ -28,12 +28,13 @@ class NManagerUpgradeTests {
         val tempRoot = createTempDirectory("nmanager_storage_test").toFile()
         try {
             val layout = NManagerStorage.ensureStructureAt(tempRoot, isPublic = false)
-            assertEquals(10, layout.subfolders.size)
+            assertEquals(13, layout.subfolders.size)
             assertTrue(layout.missingDirectories.isEmpty())
             val names = layout.subfolders.values.map { it.name }.toSet()
             assertTrue(names.containsAll(setOf(
                 "APK", "Extracted APK", "Signed APK", "Cloned APK",
-                "Optimized APK", "Protected APK", "Backups", "Exports", "Logs", "Temp"
+                "Optimized APK", "Protected APK", "Edited APK", "Backups", "Exports",
+                "Logs", "Temp", "OCR Exports", "Web Projects"
             )))
             layout.subfolders.values.forEach { dir ->
                 assertTrue("Expected ${dir.absolutePath} to exist", dir.exists() && dir.isDirectory)

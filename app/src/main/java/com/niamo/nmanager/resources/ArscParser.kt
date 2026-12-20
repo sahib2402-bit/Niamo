@@ -27,10 +27,13 @@ object ArscParser {
     private const val RES_TABLE_TYPE_TYPE = 0x0201
     private const val RES_TABLE_TYPE_SPEC_TYPE = 0x0202
 
-    private const val FLAG_COMPLEX = 0x0001
-    private const val FLAG_COMPACT = 0x0008
+    private const val TYPE_FLAG_SPARSE = 0x01
+    private const val TYPE_FLAG_OFFSET16 = 0x02
 
-    fun parse(bytes: ByteArray): Result<ArscTableResult> = runCatching {
+    private const val ENTRY_FLAG_COMPLEX = 0x0001
+    private const val ENTRY_FLAG_COMPACT = 0x0008
+
+    fun parse(bytes: ByteArray, maxEntries: Int = 15_000): Result<ArscTableResult> = runCatching {
         if (bytes.size < 12) throw IllegalArgumentException("Invalid resources.arsc: file too small")
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val tableType = buf.short.toInt() and 0xFFFF
@@ -67,7 +70,8 @@ object ArscParser {
                         globalStrings = globalStrings,
                         outPackages = packages,
                         outEntries = entries,
-                        outIdMap = idToRef
+                        outIdMap = idToRef,
+                        maxEntries = maxEntries
                     )
                 }
             }
@@ -89,7 +93,8 @@ object ArscParser {
         globalStrings: List<String>,
         outPackages: MutableList<String>,
         outEntries: MutableList<ArscResourceEntry>,
-        outIdMap: MutableMap<Int, String>
+        outIdMap: MutableMap<Int, String>,
+        maxEntries: Int
     ) {
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         buf.position(pkgStart + 8)
@@ -132,7 +137,8 @@ object ArscParser {
                     keyStrings = keyStrings,
                     globalStrings = globalStrings,
                     outEntries = outEntries,
-                    outIdMap = outIdMap
+                    outIdMap = outIdMap,
+                    maxEntries = maxEntries
                 )
             }
             buf.position(childStart + childSize)
@@ -150,12 +156,13 @@ object ArscParser {
         keyStrings: List<String>,
         globalStrings: List<String>,
         outEntries: MutableList<ArscResourceEntry>,
-        outIdMap: MutableMap<Int, String>
+        outIdMap: MutableMap<Int, String>,
+        maxEntries: Int
     ) {
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         buf.position(chunkStart + 8)
         val typeId = buf.get().toInt() and 0xFF
-        val flags = buf.get().toInt() and 0xFF
+        val typeFlags = buf.get().toInt() and 0xFF
         buf.short // reserved
         val entryCount = buf.int
         val entriesStart = buf.int
@@ -167,30 +174,59 @@ object ArscParser {
         val typeName = typeStrings.getOrNull(typeId - 1) ?: "type_$typeId"
         val offsetsStart = chunkStart + chunkHeaderSize
         val dataStart = chunkStart + entriesStart
-        val isCompact = (flags and FLAG_COMPACT) != 0
+        val isSparse = (typeFlags and TYPE_FLAG_SPARSE) != 0
+        val isOffset16 = (typeFlags and TYPE_FLAG_OFFSET16) != 0
 
-        for (i in 0 until entryCount) {
-            if (outEntries.size >= 15_000) break
-            val offsetPos = offsetsStart + i * 4
-            if (offsetPos + 4 > chunkEnd) break
-            buf.position(offsetPos)
-            val entryOffset = buf.int
-            if (entryOffset == -1) continue
+        for (slot in 0 until entryCount) {
+            if (outEntries.size >= maxEntries) break
+            val entryIndex: Int
+            val entryOffset: Int
+            when {
+                isSparse -> {
+                    val pos = offsetsStart + slot * 4
+                    if (pos + 4 > chunkEnd) break
+                    buf.position(pos)
+                    entryIndex = buf.short.toInt() and 0xFFFF
+                    val off16 = buf.short.toInt() and 0xFFFF
+                    if (off16 == 0xFFFF) continue
+                    entryOffset = off16 * 4
+                }
+                isOffset16 -> {
+                    val pos = offsetsStart + slot * 2
+                    if (pos + 2 > chunkEnd) break
+                    buf.position(pos)
+                    entryIndex = slot
+                    val off16 = buf.short.toInt() and 0xFFFF
+                    if (off16 == 0xFFFF) continue
+                    entryOffset = off16 * 4
+                }
+                else -> {
+                    val pos = offsetsStart + slot * 4
+                    if (pos + 4 > chunkEnd) break
+                    buf.position(pos)
+                    entryIndex = slot
+                    entryOffset = buf.int
+                    if (entryOffset == -1) continue
+                }
+            }
 
             val entryPos = dataStart + entryOffset
             if (entryPos < dataStart || entryPos + 8 > chunkEnd) continue
             buf.position(entryPos)
 
-            val resId = (pkgId shl 24) or (typeId shl 16) or i
+            val resId = (pkgId shl 24) or (typeId shl 16) or entryIndex
             val idHex = "0x${Integer.toHexString(resId)}"
 
-            if (isCompact) {
-                // Compact entry: uint16 key, uint16 flags, uint32 data
-                val keyIdx = buf.short.toInt() and 0xFFFF
-                val eFlags = buf.short.toInt() and 0xFFFF
-                val valueType = (eFlags shr 8) and 0xFF
+            val field0 = buf.short.toInt() and 0xFFFF
+            val entryFlags = buf.short.toInt() and 0xFFFF
+            val isCompactEntry = (entryFlags and ENTRY_FLAG_COMPACT) != 0 || (typeFlags and ENTRY_FLAG_COMPACT) != 0
+
+            if (isCompactEntry) {
+                // Compact entry: uint16 key, uint16 flags (dataType in high byte), uint32 data
+                val keyIdx = field0
+                val valueType = (entryFlags shr 8) and 0xFF
                 val data = buf.int
-                val entryName = keyStrings.getOrNull(keyIdx) ?: "res_$i"
+                val entryName = keyStrings.getOrNull(keyIdx) ?: "res_$entryIndex"
                 outIdMap[resId] = "$typeName/$entryName"
                 val valStr = AxmlParser.formatTypedValue(valueType, data, null, globalStrings, outIdMap)
                 val color = if (valueType in 0x1C..0x1F) data else null
@@ -205,13 +241,12 @@ object ArscParser {
                     colorInt = color
                 )
             } else {
-                val entrySize = buf.short.toInt() and 0xFFFF
-                val entryFlags = buf.short.toInt() and 0xFFFF
+                val entrySize = field0
                 val keyIdx = buf.int
-                val entryName = keyStrings.getOrNull(keyIdx) ?: "res_$i"
+                val entryName = keyStrings.getOrNull(keyIdx) ?: "res_$entryIndex"
                 outIdMap[resId] = "$typeName/$entryName"
 
-                if ((entryFlags and FLAG_COMPLEX) != 0) {
+                if ((entryFlags and ENTRY_FLAG_COMPLEX) != 0) {
                     if (entryPos + entrySize + 8 <= chunkEnd) {
                         buf.position(entryPos + entrySize)
                         buf.int // parent

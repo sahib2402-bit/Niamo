@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -187,7 +188,26 @@ data class NManagerSettings(
     val cleanerHistoryJson: String = "[]",
     val scannerHistoryJson: String = "[]",
     val customMalwareHashesJson: String = "[]",
-    val trustedFileHashesJson: String = "[]"
+    val trustedFileHashesJson: String = "[]",
+    // N Tools -> Modding Keywords (offline display-only library)
+    val customModdingKeywordsJson: String = "[]",
+    val favoriteModdingKeywordsJson: String = "[]",
+    val recentModdingKeywordsJson: String = "[]",
+    // Performance, Tools Hub & DEX Viewer Display Mode
+    val reduceAnimations: Boolean = false,
+    val favoriteToolsCsv: String = "",
+    val dexProtectedDisplayMode: Boolean = false,
+    // Show FPS (Minecraft-inspired RGB overlay)
+    val showFpsEnabled: Boolean = false,
+    val fpsRgbMode: String = "RAINBOW",
+    val fpsStaticColorHex: Long = 0xFF7C3AED,
+    val fpsGlowIntensity: Float = 0.7f,
+    val fpsTextSizeSp: Int = 10,
+    val fpsBgAlpha: Float = 0.78f,
+    val fpsPixelFrame: Boolean = true,
+    val fpsPositionPreset: String = "TOP_RIGHT",
+    val fpsHideDuringBuild: Boolean = false,
+    val fpsSelectedScreensCsv: String = ""
 )
 
 class SettingsPreferencesRepository(private val context: Context) {
@@ -260,6 +280,22 @@ class SettingsPreferencesRepository(private val context: Context) {
         val SCANNER_HISTORY = stringPreferencesKey("scanner_history_json")
         val CUSTOM_MALWARE_HASHES = stringPreferencesKey("custom_malware_hashes_json")
         val TRUSTED_FILE_HASHES = stringPreferencesKey("trusted_file_hashes_json")
+        val CUSTOM_MODDING_KEYWORDS = stringPreferencesKey("custom_modding_keywords_json")
+        val FAVORITE_MODDING_KEYWORDS = stringPreferencesKey("favorite_modding_keywords_json")
+        val RECENT_MODDING_KEYWORDS = stringPreferencesKey("recent_modding_keywords_json")
+        val REDUCE_ANIMATIONS = booleanPreferencesKey("reduce_animations")
+        val FAVORITE_TOOLS_CSV = stringPreferencesKey("favorite_tools_csv")
+        val DEX_PROTECTED_DISPLAY = booleanPreferencesKey("dex_protected_display_mode")
+        val SHOW_FPS_ENABLED = booleanPreferencesKey("show_fps_enabled")
+        val FPS_RGB_MODE = stringPreferencesKey("fps_rgb_mode")
+        val FPS_STATIC_COLOR = longPreferencesKey("fps_static_color_hex")
+        val FPS_GLOW = floatPreferencesKey("fps_glow_intensity")
+        val FPS_TEXT_SIZE = intPreferencesKey("fps_text_size_sp")
+        val FPS_BG_ALPHA = floatPreferencesKey("fps_bg_alpha")
+        val FPS_PIXEL_FRAME = booleanPreferencesKey("fps_pixel_frame")
+        val FPS_POS_PRESET = stringPreferencesKey("fps_position_preset")
+        val FPS_HIDE_BUILD = booleanPreferencesKey("fps_hide_during_build")
+        val FPS_SCREENS_CSV = stringPreferencesKey("fps_selected_screens_csv")
     }
 
     private fun decodeFrom(prefs: Preferences): NManagerSettings {
@@ -332,7 +368,23 @@ class SettingsPreferencesRepository(private val context: Context) {
             cleanerHistoryJson = prefs[Keys.CLEANER_HISTORY] ?: default.cleanerHistoryJson,
             scannerHistoryJson = prefs[Keys.SCANNER_HISTORY] ?: default.scannerHistoryJson,
             customMalwareHashesJson = prefs[Keys.CUSTOM_MALWARE_HASHES] ?: default.customMalwareHashesJson,
-            trustedFileHashesJson = prefs[Keys.TRUSTED_FILE_HASHES] ?: default.trustedFileHashesJson
+            trustedFileHashesJson = prefs[Keys.TRUSTED_FILE_HASHES] ?: default.trustedFileHashesJson,
+            customModdingKeywordsJson = prefs[Keys.CUSTOM_MODDING_KEYWORDS] ?: default.customModdingKeywordsJson,
+            favoriteModdingKeywordsJson = prefs[Keys.FAVORITE_MODDING_KEYWORDS] ?: default.favoriteModdingKeywordsJson,
+            recentModdingKeywordsJson = prefs[Keys.RECENT_MODDING_KEYWORDS] ?: default.recentModdingKeywordsJson,
+            reduceAnimations = prefs[Keys.REDUCE_ANIMATIONS] ?: default.reduceAnimations,
+            favoriteToolsCsv = prefs[Keys.FAVORITE_TOOLS_CSV] ?: default.favoriteToolsCsv,
+            dexProtectedDisplayMode = prefs[Keys.DEX_PROTECTED_DISPLAY] ?: default.dexProtectedDisplayMode,
+            showFpsEnabled = prefs[Keys.SHOW_FPS_ENABLED] ?: default.showFpsEnabled,
+            fpsRgbMode = prefs[Keys.FPS_RGB_MODE] ?: default.fpsRgbMode,
+            fpsStaticColorHex = prefs[Keys.FPS_STATIC_COLOR] ?: default.fpsStaticColorHex,
+            fpsGlowIntensity = (prefs[Keys.FPS_GLOW] ?: default.fpsGlowIntensity).coerceIn(0f, 1f),
+            fpsTextSizeSp = (prefs[Keys.FPS_TEXT_SIZE] ?: default.fpsTextSizeSp).coerceIn(7, 16),
+            fpsBgAlpha = (prefs[Keys.FPS_BG_ALPHA] ?: default.fpsBgAlpha).coerceIn(0.25f, 0.95f),
+            fpsPixelFrame = prefs[Keys.FPS_PIXEL_FRAME] ?: default.fpsPixelFrame,
+            fpsPositionPreset = prefs[Keys.FPS_POS_PRESET] ?: default.fpsPositionPreset,
+            fpsHideDuringBuild = prefs[Keys.FPS_HIDE_BUILD] ?: default.fpsHideDuringBuild,
+            fpsSelectedScreensCsv = prefs[Keys.FPS_SCREENS_CSV] ?: default.fpsSelectedScreensCsv
         )
     }
 
@@ -409,6 +461,22 @@ class SettingsPreferencesRepository(private val context: Context) {
             prefs[Keys.SCANNER_HISTORY] = next.scannerHistoryJson
             prefs[Keys.CUSTOM_MALWARE_HASHES] = next.customMalwareHashesJson
             prefs[Keys.TRUSTED_FILE_HASHES] = next.trustedFileHashesJson
+            prefs[Keys.CUSTOM_MODDING_KEYWORDS] = next.customModdingKeywordsJson
+            prefs[Keys.FAVORITE_MODDING_KEYWORDS] = next.favoriteModdingKeywordsJson
+            prefs[Keys.RECENT_MODDING_KEYWORDS] = next.recentModdingKeywordsJson
+            prefs[Keys.REDUCE_ANIMATIONS] = next.reduceAnimations
+            prefs[Keys.FAVORITE_TOOLS_CSV] = next.favoriteToolsCsv
+            prefs[Keys.DEX_PROTECTED_DISPLAY] = next.dexProtectedDisplayMode
+            prefs[Keys.SHOW_FPS_ENABLED] = next.showFpsEnabled
+            prefs[Keys.FPS_RGB_MODE] = next.fpsRgbMode
+            prefs[Keys.FPS_STATIC_COLOR] = next.fpsStaticColorHex
+            prefs[Keys.FPS_GLOW] = next.fpsGlowIntensity
+            prefs[Keys.FPS_TEXT_SIZE] = next.fpsTextSizeSp
+            prefs[Keys.FPS_BG_ALPHA] = next.fpsBgAlpha
+            prefs[Keys.FPS_PIXEL_FRAME] = next.fpsPixelFrame
+            prefs[Keys.FPS_POS_PRESET] = next.fpsPositionPreset
+            prefs[Keys.FPS_HIDE_BUILD] = next.fpsHideDuringBuild
+            prefs[Keys.FPS_SCREENS_CSV] = next.fpsSelectedScreensCsv
         }
     }
 

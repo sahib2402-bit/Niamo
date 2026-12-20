@@ -7,6 +7,7 @@ data class ManifestApplicationInfo(
     val name: String? = null,
     val label: String? = null,
     val icon: String? = null,
+    val roundIcon: String? = null,
     val theme: String? = null,
     val allowBackup: String? = null,
     val debuggable: String? = null
@@ -250,6 +251,7 @@ object AxmlParser {
                                     name = a("name"),
                                     label = a("label"),
                                     icon = a("icon"),
+                                    roundIcon = a("roundIcon"),
                                     theme = a("theme"),
                                     allowBackup = a("allowBackup"),
                                     debuggable = a("debuggable")

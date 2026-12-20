@@ -23,6 +23,9 @@ object NManagerStorage {
         CLONED_APK("Cloned APK"),
         OPTIMIZED_APK("Optimized APK"),
         PROTECTED_APK("Protected APK"),
+        EDITED_APK("Edited APK"),
+        OCR_EXPORTS("OCR Exports"),
+        WEB_PROJECTS("Web Projects"),
         BACKUPS("Backups"),
         EXPORTS("Exports"),
         LOGS("Logs"),
@@ -132,6 +135,9 @@ object NManagerStorage {
     fun clonedApkDir(context: Context): File = subdir(context, Subfolder.CLONED_APK)
     fun optimizedApkDir(context: Context): File = subdir(context, Subfolder.OPTIMIZED_APK)
     fun protectedApkDir(context: Context): File = subdir(context, Subfolder.PROTECTED_APK)
+    fun editedApkDir(context: Context): File = subdir(context, Subfolder.EDITED_APK)
+    fun ocrExportsDir(context: Context): File = subdir(context, Subfolder.OCR_EXPORTS)
+    fun webProjectsDir(context: Context): File = subdir(context, Subfolder.WEB_PROJECTS)
     fun backupsDir(context: Context): File = subdir(context, Subfolder.BACKUPS)
     fun exportsDir(context: Context): File = subdir(context, Subfolder.EXPORTS)
     fun logsDir(context: Context): File = subdir(context, Subfolder.LOGS)

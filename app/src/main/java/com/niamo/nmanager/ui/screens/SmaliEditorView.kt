@@ -31,10 +31,13 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -105,6 +108,7 @@ fun SmaliEditorView(
     canAssembleToProject: Boolean,
     assembling: Boolean,
     prefs: SmaliEditorPrefs,
+    protectedDisplayMode: Boolean = false,
     onUpdatePrefs: (SmaliEditorPrefs) -> Unit,
     onOpenDrawer: () -> Unit,
     onClose: () -> Unit,
@@ -138,6 +142,8 @@ fun SmaliEditorView(
     var opcodeInput by remember { mutableStateOf("") }
 
     var showSymbolsInsteadOfSnippets by remember { mutableStateOf(false) }
+    var maskRevealed by remember(classInfo.descriptor, protectedDisplayMode) { mutableStateOf(!protectedDisplayMode) }
+    var showRevealConfirm by remember { mutableStateOf(false) }
 
     val readListState = rememberLazyListState()
     val lines = remember(fieldValue.text) { fieldValue.text.lines() }
@@ -449,7 +455,77 @@ fun SmaliEditorView(
 
         // Main Code Area
         val lineFont = prefs.fontSizeSp.sp
-        if (editMode && !prefs.readOnly) {
+        if (!maskRevealed) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(DexEditorPalette.ContentBg)
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(56.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                        Text(
+                            "Code Content Protected",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            "Viewer-only display mask is enabled for this session. Note: this does NOT encrypt DEX bytecode files on disk.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Button(
+                            onClick = { showRevealConfirm = true },
+                            modifier = Modifier.testTag("smali_reveal_protected_btn")
+                        ) {
+                            Text("Reveal Smali Code")
+                        }
+                    }
+                }
+            }
+            if (showRevealConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showRevealConfirm = false },
+                    title = { Text("Reveal Protected View?") },
+                    text = {
+                        Text("Temporarily unmask '${classInfo.simpleName}' in the viewer? This only changes the screen display and does not alter the file on disk.")
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            maskRevealed = true
+                            showRevealConfirm = false
+                        }) { Text("Reveal") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showRevealConfirm = false }) { Text("Cancel") }
+                    }
+                )
+            }
+        } else if (editMode && !prefs.readOnly) {
             val vScroll = rememberScrollState()
             val hScroll = rememberScrollState()
             Box(

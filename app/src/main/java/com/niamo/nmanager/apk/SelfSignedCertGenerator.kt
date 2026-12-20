@@ -16,7 +16,7 @@ import java.util.TimeZone
 internal object SelfSignedCertGenerator {
 
     fun generate(distinguishedName: String, keyPair: KeyPair): X509Certificate {
-        val now = Date()
+        val now = Date(System.currentTimeMillis() - 5L * 60L * 1000L) // small clock-skew buffer
         val expiry = Date(now.time + 25L * 365L * 24L * 60L * 60L * 1000L) // 25 years
         val serial = BigInteger(64, SecureRandom()).abs().max(BigInteger.ONE)
 
@@ -46,7 +46,7 @@ internal object SelfSignedCertGenerator {
         val serialDer = derInteger(serial)
         val sigAlg = sha256WithRsaAlgId()
         val nameDer = buildName(dn)
-        val validity = derSequence(derUtcTime(notBefore), derUtcTime(notAfter))
+        val validity = derSequence(derAsn1Time(notBefore), derAsn1Time(notAfter))
         return derSequence(
             version,
             serialDer,
@@ -79,12 +79,24 @@ internal object SelfSignedCertGenerator {
         return derSequence(derOid(oid), byteArrayOf(0x05, 0x00))
     }
 
-    private fun derUtcTime(date: Date): ByteArray {
-        val sdf = SimpleDateFormat("yyMMddHHmmss'Z'", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
+    /**
+     * RFC 5280 requires UTCTime (0x17) through 2049 and GeneralizedTime (0x18) for 2050+.
+     * Encoding 2051 as UTCTime ("51...") causes X.509 parsers to read it as 1951 (expired).
+     */
+    private fun derAsn1Time(date: Date): ByteArray {
+        val cal = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { time = date }
+        val year = cal.get(java.util.Calendar.YEAR)
+        return if (year in 1950..2049) {
+            val sdf = SimpleDateFormat("yyMMddHHmmss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            derTag(0x17, sdf.format(date).toByteArray(Charsets.US_ASCII))
+        } else {
+            val sdf = SimpleDateFormat("yyyyMMddHHmmss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
+            derTag(0x18, sdf.format(date).toByteArray(Charsets.US_ASCII))
         }
-        val bytes = sdf.format(date).toByteArray(Charsets.US_ASCII)
-        return derTag(0x17, bytes)
     }
 
     private fun derInteger(value: BigInteger): ByteArray = derTag(0x02, value.toByteArray())

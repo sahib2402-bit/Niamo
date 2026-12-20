@@ -3,6 +3,7 @@ set -euo pipefail
 
 # Verifies APK signatures (V1 JAR, V2, V3) using Android SDK apksigner.
 APK_PATH="${1:-}"
+MIN_SDK="${2:-24}"
 if [[ -z "${APK_PATH}" || ! -f "${APK_PATH}" ]]; then
   echo "ERROR: APK file not found: ${APK_PATH}" >&2
   exit 1
@@ -20,8 +21,8 @@ if [[ -z "${APKSIGNER}" ]]; then
 fi
 
 echo "------------------------------------------------------------"
-echo "[Mr TK CI] Verifying APK: ${APK_PATH}"
-VERIFY_OUT="$("${APKSIGNER}" verify --min-sdk-version 21 --verbose --print-certs "${APK_PATH}" 2>&1)" || {
+echo "[Mr TK CI] Verifying APK (minSdk=${MIN_SDK}): ${APK_PATH}"
+VERIFY_OUT="$("${APKSIGNER}" verify --min-sdk-version "${MIN_SDK}" --verbose --print-certs "${APK_PATH}" 2>&1)" || {
   echo "${VERIFY_OUT}" | grep -v "^WARNING: META-INF/" || true
   echo "[Mr TK CI] ERROR: APK is unsigned or failed signature verification." >&2
   exit 1

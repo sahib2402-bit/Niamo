@@ -84,6 +84,8 @@ import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.navigation.ProtectionMode
 import com.niamo.nmanager.security.ApkProtectionAnalysis
 import com.niamo.nmanager.security.AppProtectionEngine
+import com.niamo.nmanager.security.DexAuditReport
+import com.niamo.nmanager.security.DexProtectionAuditor
 import com.niamo.nmanager.security.IntegrityCheckResult
 import com.niamo.nmanager.security.ProtectionModulesHelper
 import com.niamo.nmanager.security.ProtectionProgress
@@ -133,6 +135,8 @@ fun AppProtectionStudioScreen(
     var report by remember { mutableStateOf<ProtectionReport?>(null) }
     var runError by remember { mutableStateOf<String?>(null) }
     var integrityResult by remember { mutableStateOf<IntegrityCheckResult?>(null) }
+    var dexAuditReport by remember { mutableStateOf<DexAuditReport?>(null) }
+    var isAuditingDex by remember { mutableStateOf(false) }
     var showKeysDialog by remember { mutableStateOf(false) }
 
     BackHandler { viewModel.closeViewer() }
@@ -545,6 +549,81 @@ fun AppProtectionStudioScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = JetBrainsMonoFamily
                                 )
+                            }
+                        }
+                    }
+                }
+                item {
+                    val apk = selectedApk
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Real DEX Security Audit & R8 Rules", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Scans DEX bytecode via dexlib2 for hardcoded keys, URLs, SourceFile debug info, and obfuscation ratio — never claims DEX is encrypted when readable in Smali.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                onClick = {
+                                    val src = apk ?: return@Button
+                                    isAuditingDex = true
+                                    scope.launch {
+                                        val res = withContext(Dispatchers.Default) {
+                                            DexProtectionAuditor.auditApk(src, null, context.cacheDir)
+                                        }
+                                        isAuditingDex = false
+                                        res.onSuccess { dexAuditReport = it }
+                                            .onFailure { viewModel.showToast("Audit failed: ${it.message}") }
+                                    }
+                                },
+                                enabled = apk != null && !isAuditingDex,
+                                modifier = Modifier.fillMaxWidth().testTag("protection_run_dex_audit_btn")
+                            ) {
+                                Text(if (isAuditingDex) "Scanning DEX Bytecode…" else "Run DEX Security Audit")
+                            }
+                            dexAuditReport?.let { audit ->
+                                HorizontalDivider()
+                                Text(audit.honestSummary, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "DEX: ${audit.dexCount} • Classes: ${audit.classCount} • Methods: ${audit.methodCount} • SourceFile exposed: ${audit.classesWithSourceFile}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (audit.findings.isNotEmpty()) {
+                                    Text(
+                                        "Sensitive String Literals (${audit.findings.size}):",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    audit.findings.take(8).forEach { f ->
+                                        Text(
+                                            "• [${f.category}] ${f.preview}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = JetBrainsMonoFamily,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val outFile = withContext(Dispatchers.IO) {
+                                                val dir = NManagerStorage.protectedApkDir(context)
+                                                val name = "${audit.apkName.substringBeforeLast('.')}_proguard-rules.pro"
+                                                File(dir, name).also { it.writeText(audit.recommendedProguardRules) }
+                                            }
+                                            viewModel.showToast("Saved ${outFile.name}")
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Export Tailored proguard-rules.pro")
+                                }
                             }
                         }
                     }

@@ -172,6 +172,13 @@ dependencies {
   implementation(libs.shizuku.api)
   implementation(libs.shizuku.provider)
 
+  // Offline On-Device OCR (ML Kit Text Recognition v2 — bundled, no internet required)
+  implementation(libs.mlkit.text.recognition)
+  implementation(libs.mlkit.text.recognition.chinese)
+  implementation(libs.mlkit.text.recognition.devanagari)
+  implementation(libs.mlkit.text.recognition.japanese)
+  implementation(libs.mlkit.text.recognition.korean)
+
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

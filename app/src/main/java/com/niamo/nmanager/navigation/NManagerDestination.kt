@@ -53,6 +53,26 @@ sealed interface ActiveViewer {
     data class NThreatScanner(val initialTargetFile: File? = null) : ActiveViewer
     data object NGamesHub : ActiveViewer
     data object NMusicSettings : ActiveViewer
+
+    // N APK Editor & N Tools (Modding Keywords + DeComPile P4IRiP Simulation)
+    data class NApkEditor(val initialApkFile: File? = null) : ActiveViewer
+    data object ModdingKeywords : ActiveViewer
+    data object DecompileP4irip : ActiveViewer
+
+    // New N Tools Hub Modules
+    data class WebPreviewStudio(val initialProjectDir: File? = null, val initialHtmlFile: File? = null) : ActiveViewer
+    data class HtmlViewer(val initialFile: File? = null) : ActiveViewer
+    data class OfflineOcr(val initialImageFile: File? = null) : ActiveViewer
+    data object DocumentsProviders : ActiveViewer
+    data object RecycleBin : ActiveViewer
+    data object ArchivePasswordManager : ActiveViewer
+    data class NProtectionDashboard(val initialApkFile: File? = null) : ActiveViewer
+
+    // Complete Upgrade Suite: Signature Verification Manager, Performance Diagnostics, N Builder, Show FPS
+    data class SignatureVerificationManager(val initialApkFile: File? = null) : ActiveViewer
+    data object PerformanceDiagnostics : ActiveViewer
+    data object NBuilder : ActiveViewer
+    data object ShowFps : ActiveViewer
 }
 
 enum class ProtectionMode(val title: String, val subtitle: String) {

@@ -32,7 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
@@ -133,6 +136,9 @@ import com.niamo.nmanager.ui.screens.InstalledAppsScreen
 import com.niamo.nmanager.ui.screens.LocalTerminalScreen
 import com.niamo.nmanager.ui.screens.ManifestEditorScreen
 import com.niamo.nmanager.ui.screens.MediaViewerScreen
+import com.niamo.nmanager.ui.screens.DecompileP4iripScreen
+import com.niamo.nmanager.ui.screens.ModdingKeywordsScreen
+import com.niamo.nmanager.ui.screens.NApkEditorScreen
 import com.niamo.nmanager.ui.screens.NCleanerScreen
 import com.niamo.nmanager.ui.screens.NGamesHubScreen
 import com.niamo.nmanager.ui.screens.NMusicSettingsScreen
@@ -141,12 +147,29 @@ import com.niamo.nmanager.ui.screens.NetworkManagerScreen
 import com.niamo.nmanager.ui.screens.OptimizeApkScreen
 import com.niamo.nmanager.ui.screens.RegexToolkitScreen
 import com.niamo.nmanager.ui.screens.SettingsScreen
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.runtime.CompositionLocalProvider
+import com.niamo.nmanager.ui.screens.ArchivePasswordManagerScreen
+import com.niamo.nmanager.ui.screens.DocumentsProvidersScreen
+import com.niamo.nmanager.ui.screens.HtmlViewerScreen
+import com.niamo.nmanager.ui.screens.NProtectionDashboardScreen
+import com.niamo.nmanager.ui.screens.OfflineOcrScreen
+import com.niamo.nmanager.ui.screens.RecycleBinScreen
 import com.niamo.nmanager.ui.screens.SignatureInfoScreen
 import com.niamo.nmanager.ui.screens.SplashSettingsScreen
 import com.niamo.nmanager.ui.screens.SqliteEditorScreen
 import com.niamo.nmanager.ui.screens.TextEditorScreen
 import com.niamo.nmanager.ui.screens.ThemeStudioScreen
 import com.niamo.nmanager.ui.screens.ToolsHubScreen
+import com.niamo.nmanager.ui.screens.WebPreviewStudioScreen
+import com.niamo.nmanager.performance.PerformanceMonitor
+import com.niamo.nmanager.ui.components.ShowFpsOverlay
+import com.niamo.nmanager.ui.screens.NBuilderScreen
+import com.niamo.nmanager.ui.screens.PerformanceDiagnosticsScreen
+import com.niamo.nmanager.ui.screens.ShowFpsSettingsScreen
+import com.niamo.nmanager.ui.screens.SignatureVerificationManagerScreen
+import com.niamo.nmanager.ui.theme.LocalReduceAnimations
+import com.niamo.nmanager.ui.theme.NManagerMotion
 import com.niamo.nmanager.ui.theme.NManagerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -159,7 +182,9 @@ private enum class DrawerPickTarget { ARCHIVE, HEX, SQLITE }
 @Composable
 fun NManagerRoot(
     viewModel: NManagerViewModel = viewModel(),
-    showStartupSplash: Boolean = false
+    showStartupSplash: Boolean = false,
+    initialShortcutToolId: String? = null,
+    onShortcutConsumed: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -222,6 +247,44 @@ fun NManagerRoot(
         }
     }
 
+    LaunchedEffect(initialShortcutToolId) {
+        val toolId = initialShortcutToolId ?: return@LaunchedEffect
+        val viewer = when (toolId) {
+            "web_preview_studio" -> ActiveViewer.WebPreviewStudio()
+            "offline_ocr" -> ActiveViewer.OfflineOcr()
+            "html_viewer" -> ActiveViewer.HtmlViewer()
+            "n_apk_editor" -> ActiveViewer.NApkEditor()
+            "modding_keywords" -> ActiveViewer.ModdingKeywords
+            "decompile_p4irip" -> ActiveViewer.DecompileP4irip
+            "installed_apps" -> ActiveViewer.InstalledApps
+            "documents_providers" -> ActiveViewer.DocumentsProviders
+            "recycle_bin" -> ActiveViewer.RecycleBin
+            "n_cleaner" -> ActiveViewer.NCleaner
+            "archive_password_vault" -> ActiveViewer.ArchivePasswordManager
+            "n_protection" -> ActiveViewer.AppProtectionStudio(ProtectionMode.N_ENCRYPTION)
+            "n_protection_engine" -> ActiveViewer.NProtectionDashboard()
+            "n_threat_scanner" -> ActiveViewer.NThreatScanner()
+            "apk_projects" -> ActiveViewer.ApkProjects()
+            "apk_signer" -> ActiveViewer.ApkSignerTool()
+            "file_compare" -> ActiveViewer.CompareTool()
+            "regex_toolkit" -> ActiveViewer.RegexToolkit
+            "local_terminal" -> ActiveViewer.LocalTerminal
+            "network_manager" -> ActiveViewer.NetworkBrowser
+            "n_games" -> ActiveViewer.NGamesHub
+            "n_music" -> ActiveViewer.NMusicSettings
+            "signature_verification_manager" -> ActiveViewer.SignatureVerificationManager()
+            "performance_diagnostics" -> ActiveViewer.PerformanceDiagnostics
+            "n_builder" -> ActiveViewer.NBuilder
+            "show_fps" -> ActiveViewer.ShowFps
+            else -> null
+        }
+        if (viewer != null) {
+            viewModel.selectTopSection(TopSection.TOOLS)
+            viewModel.openViewer(viewer)
+        }
+        onShortcutConsumed()
+    }
+
     val currentPaneState = if (activePane == PaneSide.LEFT) leftPane else rightPane
     val storageSummary = remember(currentPaneState.currentPath) {
         viewModel.getStorageSummaryText(currentPaneState.currentPath)
@@ -252,6 +315,31 @@ fun NManagerRoot(
         viewModel.selectTopSection(TopSection.FILES)
     }
 
+    val reducedMotion = remember(context, settings.reduceAnimations) {
+        NManagerMotion.shouldReduceAnimations(context, settings.reduceAnimations)
+    }
+
+    val currentScreenName = remember(activeViewer, topSection) {
+        when (activeViewer) {
+            is ActiveViewer.None -> topSection.label
+            is ActiveViewer.DexAnalyzer -> "DEX Editor"
+            is ActiveViewer.NApkEditor -> "N APK Editor"
+            is ActiveViewer.NBuilder -> "N Builder"
+            is ActiveViewer.OfflineOcr -> "Offline OCR"
+            is ActiveViewer.WebPreviewStudio -> "Web Preview"
+            is ActiveViewer.ApkSignerTool -> "Sign APK"
+            is ActiveViewer.SignatureVerificationManager -> "Signature Manager"
+            is ActiveViewer.ShowFps -> "Show FPS"
+            is ActiveViewer.PerformanceDiagnostics -> "Performance"
+            is ActiveViewer.NGamesHub -> "N Games"
+            else -> activeViewer::class.simpleName ?: topSection.label
+        }
+    }
+
+    LaunchedEffect(currentScreenName) {
+        PerformanceMonitor.onScreenChanged(currentScreenName)
+    }
+
     NManagerTheme(
         themeMode = settings.themeMode,
         accentPreset = settings.accentPreset,
@@ -259,6 +347,7 @@ fun NManagerRoot(
         customAccentHex = settings.customAccentHex,
         customThemes = settings.customThemes
     ) {
+        CompositionLocalProvider(LocalReduceAnimations provides reducedMotion) {
         Box(modifier = Modifier.fillMaxSize()) {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -541,6 +630,24 @@ fun NManagerRoot(
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.ApkProjects()) } }
                                 )
                                 DrawerToolRow(
+                                    icon = Icons.Default.Build,
+                                    label = "N APK Editor",
+                                    testTagName = "drawer_n_apk_editor",
+                                    onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NApkEditor()) } }
+                                )
+                                DrawerToolRow(
+                                    icon = Icons.AutoMirrored.Filled.Label,
+                                    label = "Modding Keywords",
+                                    testTagName = "drawer_modding_keywords",
+                                    onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.ModdingKeywords) } }
+                                )
+                                DrawerToolRow(
+                                    icon = Icons.Default.Science,
+                                    label = "DeComPile P4IRiP",
+                                    testTagName = "drawer_decompile_p4irip",
+                                    onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.DecompileP4irip) } }
+                                )
+                                DrawerToolRow(
                                     icon = Icons.Default.MoreHoriz,
                                     label = "More Tools",
                                     testTagName = "drawer_apk_tools",
@@ -776,10 +883,18 @@ fun NManagerRoot(
                         enabled = settings.nMusicEnabled,
                         onOpenPlaylist = { viewModel.openViewer(ActiveViewer.NMusicSettings) }
                     )
+                    val trashEntries by viewModel.trashEntries.collectAsStateWithLifecycle()
+                    val safMounts by viewModel.safMounts.collectAsStateWithLifecycle()
+                    val navState = activeViewer to topSection
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        when (val viewer = activeViewer) {
+                        AnimatedContent(
+                            targetState = navState,
+                            transitionSpec = { NManagerMotion.pageTransition(reducedMotion) },
+                            label = "nmanager_main_transition"
+                        ) { (viewer, section) ->
+                        when (viewer) {
                             is ActiveViewer.None -> {
-                                when (topSection) {
+                                when (section) {
                                     TopSection.FILES -> FileManagerScreen(viewModel)
                                     TopSection.TOOLS -> ToolsHubScreen(viewModel)
                                     TopSection.WORKSPACE -> TextEditorScreen(viewModel)
@@ -815,11 +930,81 @@ fun NManagerRoot(
                             is ActiveViewer.NThreatScanner -> NThreatScannerScreen(viewer.initialTargetFile, viewModel)
                             is ActiveViewer.NGamesHub -> NGamesHubScreen(viewModel)
                             is ActiveViewer.NMusicSettings -> NMusicSettingsScreen(viewModel)
+                            is ActiveViewer.NApkEditor -> NApkEditorScreen(viewer.initialApkFile, viewModel)
+                            is ActiveViewer.ModdingKeywords -> ModdingKeywordsScreen(viewModel)
+                            is ActiveViewer.DecompileP4irip -> DecompileP4iripScreen(viewModel)
+                            is ActiveViewer.WebPreviewStudio -> WebPreviewStudioScreen(
+                                onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
+                            is ActiveViewer.HtmlViewer -> HtmlViewerScreen(
+                                onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
+                            is ActiveViewer.OfflineOcr -> OfflineOcrScreen(
+                                onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
+                            is ActiveViewer.DocumentsProviders -> DocumentsProvidersScreen(
+                                safMounts = safMounts,
+                                onAddSafMount = { viewModel.addSafMount(it) },
+                                onRemoveSafMount = { viewModel.removeSafMount(it) },
+                                onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
+                            is ActiveViewer.RecycleBin -> RecycleBinScreen(
+                                trashEntries = trashEntries,
+                                onRestore = { viewModel.restoreTrashItem(it) },
+                                onDeletePermanently = { item ->
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            val f = File(item.trashedPath)
+                                            if (f.exists()) f.deleteRecursively()
+                                            viewModel.db.trashDao().delete(item)
+                                        }
+                                        viewModel.showToast("Deleted '${item.name}' permanently")
+                                    }
+                                },
+                                onEmptyTrash = { viewModel.emptyTrash() },
+                                onBack = { viewModel.closeViewer() }
+                            )
+                            is ActiveViewer.ArchivePasswordManager -> ArchivePasswordManagerScreen(
+                                onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
+                            is ActiveViewer.NProtectionDashboard -> NProtectionDashboardScreen(
+                                initialApkFile = viewer.initialApkFile,
+                                onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
+                            is ActiveViewer.SignatureVerificationManager -> SignatureVerificationManagerScreen(
+                                initialPrimaryApk = viewer.initialApkFile,
+                                onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
+                            is ActiveViewer.PerformanceDiagnostics -> PerformanceDiagnosticsScreen(
+                                onBack = { viewModel.closeViewer() },
+                                onOpenShowFps = { viewModel.openViewer(ActiveViewer.ShowFps) }
+                            )
+                            is ActiveViewer.NBuilder -> NBuilderScreen(
+                                onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
+                            is ActiveViewer.ShowFps -> ShowFpsSettingsScreen(
+                                viewModel = viewModel,
+                                onBack = { viewModel.closeViewer() }
+                            )
+                        }
                         }
                     }
                 }
             }
         }
+
+        ShowFpsOverlay(
+            settings = settings,
+            currentScreenName = currentScreenName
+        )
 
         if (settings.appLockEnabled && settings.appLockPinHash.isNotBlank() && !isPinUnlocked) {
             AppLockOverlay(
@@ -835,6 +1020,7 @@ fun NManagerRoot(
                 settings = settings,
                 onFinished = { splashDismissed = true }
             )
+        }
         }
         }
     }

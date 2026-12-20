@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -113,6 +114,7 @@ fun DexSmaliScreen(
     val scope = rememberCoroutineScope()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val projects by viewModel.apkProjects.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
 
     val linkedProject = remember(projectId, sourceFile.absolutePath, projects) {
         if (projectId != null) projects.firstOrNull { it.id == projectId }
@@ -393,6 +395,7 @@ fun DexSmaliScreen(
                 canAssembleToProject = linkedProject != null,
                 assembling = assembling,
                 prefs = editorPrefs,
+                protectedDisplayMode = settings.dexProtectedDisplayMode,
                 onUpdatePrefs = { editorPrefs = it },
                 onOpenDrawer = { scope.launch { drawerState.open() } },
                 onClose = {
@@ -505,9 +508,33 @@ fun DexSmaliScreen(
                                 onClick = {
                                     showTopOverflow = false
                                     val c = container ?: return@DropdownMenuItem
-                                    val classes = DexSmaliEngine.listClasses(c)
-                                    val idx = DexEditorTreeBuilder.buildIndex(classes)
-                                    expandedPaths = idx.childFolders[""].orEmpty().toSet()
+                                    scope.launch {
+                                        val topFolders = withContext(Dispatchers.Default) {
+                                            val classes = DexSmaliEngine.listClasses(c)
+                                            val idx = DexEditorTreeBuilder.buildIndex(classes)
+                                            idx.childFolders[""].orEmpty().toSet()
+                                        }
+                                        expandedPaths = topFolders
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (settings.dexProtectedDisplayMode) "✓ Protected display mask" else "Protected display mask",
+                                        color = DexEditorPalette.TextPrimary
+                                    )
+                                },
+                                onClick = {
+                                    showTopOverflow = false
+                                    val next = !settings.dexProtectedDisplayMode
+                                    scope.launch {
+                                        viewModel.settingsRepo.update { it.copy(dexProtectedDisplayMode = next) }
+                                    }
+                                    viewModel.showToast(
+                                        if (next) "Display mask ON (viewer-only, DEX on disk is unchanged)"
+                                        else "Display mask OFF"
+                                    )
                                 }
                             )
                             DropdownMenuItem(
@@ -595,8 +622,17 @@ fun DexSmaliScreen(
             }
 
             val loaded = container ?: return@Column
-            val allClasses = remember(loaded) { DexSmaliEngine.listClasses(loaded) }
-            val treeIndex = remember(allClasses) { DexEditorTreeBuilder.buildIndex(allClasses) }
+            val dexSnapshot by produceState(
+                initialValue = emptyList<DexClassInfo>() to DexEditorTreeBuilder.buildIndex(emptyList()),
+                key1 = loaded
+            ) {
+                value = withContext(Dispatchers.Default) {
+                    val classes = DexSmaliEngine.listClasses(loaded)
+                    classes to DexEditorTreeBuilder.buildIndex(classes)
+                }
+            }
+            val allClasses = dexSnapshot.first
+            val treeIndex = dexSnapshot.second
             val visibleRows = remember(treeIndex, expandedPaths) {
                 DexEditorTreeBuilder.flattenVisible(treeIndex, expandedPaths)
             }

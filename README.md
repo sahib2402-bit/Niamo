@@ -1,6 +1,6 @@
 # N Manager — GitHub Auto Build System (Owner: Mr TK)
 
-**N Manager** is a native Android dual-pane file manager, APK engineering suite, **N Cleaner**, **N Threat Scanner**, **N Protection Studio**, **10 offline N Games**, **N Music** (Media3 + Dynamic Island), and **Profile Personalization** (`com.niamo.nmanager`, v1.0.0), prepared with a zero-manual-configuration **Mr TK GitHub Actions Auto Build System**.
+**N Manager** is a native Android dual-pane file manager, APK engineering suite, **N APK Editor**, **Sign APK & Signature Verification Manager**, **N Builder**, **Show FPS**, **Performance Diagnostics**, **Offline OCR**, **Web Preview Studio**, **N Cleaner**, **N Threat Scanner**, **N Protection Engine**, **10 offline N Games**, and **N Music** (`com.niamo.nmanager`, v1.0.0), prepared with a zero-manual-configuration **Mr TK GitHub Actions Auto Build System**.
 
 ## Detected Project Compatibility
 

@@ -399,39 +399,59 @@ class ApkAnalyzerEngine(
             val log = StringBuilder()
             log.appendLine("Repackaging unpacked workspace (${unpacked.absolutePath})...")
 
-            // Repackage all non-signature entries cleanly
-            ZipOutputStream(FileOutputStream(unsignedApk)).use { zos ->
+            // Repackage all non-signature entries cleanly with exact alignment
+            ApkZipAligner.AlignedZipWriter(FileOutputStream(unsignedApk)).use { writer ->
                 unpacked.walkTopDown().filter { it.isFile }.forEach { file ->
                     val rel = file.relativeTo(unpacked).path.replace('\\', '/')
-                    if (rel.startsWith("META-INF/") && (rel.endsWith(".SF") || rel.endsWith(".RSA") || rel.endsWith(".DSA") || rel == "META-INF/MANIFEST.MF")) {
-                        return@forEach
+                    if (ApkZipAligner.isLegacySignatureEntry(rel)) return@forEach
+                    val lower = rel.lowercase()
+                    when {
+                        lower == "resources.arsc" -> {
+                            writer.writeEntry(rel, file.readBytes(), stored = true, alignment = 4)
+                        }
+                        lower.startsWith("lib/") && lower.endsWith(".so") -> {
+                            val bytes = file.readBytes()
+                            val align = if (ApkZipAligner.requires16KbAlignment(bytes)) 16384 else 4096
+                            writer.writeEntry(rel, bytes, stored = true, alignment = align)
+                        }
+                        else -> {
+                            writer.writeDeflatedFromStream(rel) { out ->
+                                FileInputStream(file).use { it.copyTo(out) }
+                            }
+                        }
                     }
-                    val entry = ZipEntry(rel)
-                    zos.putNextEntry(entry)
-                    FileInputStream(file).use { it.copyTo(zos) }
-                    zos.closeEntry()
                 }
             }
-            log.appendLine("Unsigned APK built: ${unsignedApk.length()} bytes")
+            log.appendLine("Unsigned aligned APK built: ${unsignedApk.length()} bytes")
+
+            val apkMinSdk = runCatching {
+                val manifestFile = File(unpacked, "AndroidManifest.xml")
+                if (manifestFile.exists()) {
+                    AxmlParser.parseManifest(manifestFile.readBytes()).getOrNull()?.minSdk
+                } else null
+            }.getOrNull()
 
             val (privKey, cert) = loadOrCreateSigningKey(keystoreFile, keystorePassword, keyAlias, keyPassword)
             val signerConfig = ApkSigner.SignerConfig.Builder(keyAlias, privKey, listOf(cert)).build()
-            ApkSigner.Builder(listOf(signerConfig))
+            val builder = ApkSigner.Builder(listOf(signerConfig))
                 .setInputApk(unsignedApk)
                 .setOutputApk(signedApk)
                 .setV1SigningEnabled(v1Enabled)
                 .setV2SigningEnabled(v2Enabled)
                 .setV3SigningEnabled(v3Enabled)
-                .build()
-                .sign()
+                .setAlignmentPreserved(true)
+            if (apkMinSdk != null && apkMinSdk > 0) {
+                builder.setMinSdkVersion(apkMinSdk)
+            }
+            builder.build().sign()
 
             val verify = verifyApkSignature(signedApk)
             log.appendLine("Signed APK output: ${signedApk.absolutePath}")
             log.appendLine("ApkVerifier result: verified=${verify.isVerified}, v1=${verify.v1Scheme}, v2=${verify.v2Scheme}, v3=${verify.v3Scheme}")
 
             val updated = project.copy(
-                buildStatus = "Built: ${signedApk.name}",
-                signingStatus = "Signed (v1=$v1Enabled, v2=$v2Enabled, v3=$v3Enabled)",
+                buildStatus = if (verify.isVerified) "Built & Verified: ${signedApk.name}" else "Verification Failed: ${signedApk.name}",
+                signingStatus = if (verify.isVerified) "Signed (v1=$v1Enabled, v2=$v2Enabled, v3=$v3Enabled)" else "Signature Invalid",
                 validationStatus = if (verify.isVerified) "Verified" else "Verification Failed",
                 lastLog = log.toString(),
                 updatedAt = System.currentTimeMillis()
@@ -454,14 +474,21 @@ class ApkAnalyzerEngine(
             val cert = ks.getCertificate(alias) as X509Certificate
             return key to cert
         }
-        // Generate or load local N Manager self-signed test/dev PKCS12 keystore (never uses hardcoded secrets)
+        // Generate or load local N Manager self-signed test/dev PKCS12 keystore
         val devKsFile = File(context.filesDir, "nmanager_dev_keystore.p12")
         val ks = KeyStore.getInstance("PKCS12")
         if (devKsFile.exists()) {
-            FileInputStream(devKsFile).use { ks.load(it, storePassword.toCharArray()) }
-            val key = ks.getKey(alias, keyPassword.toCharArray()) as? PrivateKey
-            val cert = ks.getCertificate(alias) as? X509Certificate
-            if (key != null && cert != null) return key to cert
+            val existing = runCatching {
+                FileInputStream(devKsFile).use { ks.load(it, storePassword.toCharArray()) }
+                val key = ks.getKey(alias, keyPassword.toCharArray()) as? PrivateKey
+                val cert = ks.getCertificate(alias) as? X509Certificate
+                val now = System.currentTimeMillis()
+                if (key != null && cert != null && cert.notBefore.time <= now && cert.notAfter.time > now + 86_400_000L) {
+                    key to cert
+                } else null
+            }.getOrNull()
+            if (existing != null) return existing
+            devKsFile.delete()
         }
         val kpg = KeyPairGenerator.getInstance("RSA")
         kpg.initialize(2048)

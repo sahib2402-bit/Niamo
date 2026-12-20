@@ -78,6 +78,10 @@ import androidx.documentfile.provider.DocumentFile
 import com.niamo.nmanager.apk.ApkInspectionReport
 import com.niamo.nmanager.apk.ApkSignResult
 import com.niamo.nmanager.apk.ApkSigningEngine
+import com.niamo.nmanager.apk.ApkValidationAndDiagnosticsEngine
+import com.niamo.nmanager.apk.ApkValidationReport
+import com.niamo.nmanager.apk.DiagSeverity
+import com.niamo.nmanager.apk.InstallSessionResult
 import com.niamo.nmanager.apk.SignatureStatus
 import com.niamo.nmanager.apk.SigningSchemePreset
 import com.niamo.nmanager.filesystem.FileManagerRepository
@@ -127,6 +131,9 @@ fun ApkSigningScreen(initialApkFile: File?, viewModel: NManagerViewModel) {
     var isSigning by remember { mutableStateOf(false) }
     var signingStage by remember { mutableStateOf("") }
     var signResult by remember { mutableStateOf<ApkSignResult?>(null) }
+    var validationReport by remember { mutableStateOf<ApkValidationReport?>(null) }
+    var installResult by remember { mutableStateOf<InstallSessionResult?>(null) }
+    var isInstalling by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var showCreateKeystoreDialog by remember { mutableStateOf(false) }
 
@@ -485,9 +492,11 @@ fun ApkSigningScreen(initialApkFile: File?, viewModel: NManagerViewModel) {
                                     }
                                     val outApk = File(outDir, cleanName)
                                     isSigning = true
-                                    signingStage = "Signing with ${selectedScheme.displayName}…"
+                                    signingStage = "Aligning & signing with ${selectedScheme.displayName}…"
                                     errorMsg = null
                                     signResult = null
+                                    validationReport = null
+                                    installResult = null
                                     scope.launch {
                                         ApkSigningEngine.signApk(
                                             inputApk = apk,
@@ -500,14 +509,21 @@ fun ApkSigningScreen(initialApkFile: File?, viewModel: NManagerViewModel) {
                                             v2Enabled = selectedScheme.v2,
                                             v3Enabled = selectedScheme.v3
                                         ).onSuccess { res ->
-                                            signingStage = "Verified"
+                                            signingStage = "Validating structure & install compatibility…"
+                                            val diag = ApkValidationAndDiagnosticsEngine.validateAndDiagnose(context, res.outputApk)
+                                            validationReport = diag
                                             signResult = res
                                             viewModel.refreshPane(PaneSide.LEFT)
                                             viewModel.refreshPane(PaneSide.RIGHT)
-                                            if (res.verification.isVerified) {
+                                            if (res.verification.isVerified && !diag.hasBlockingErrors) {
+                                                signingStage = "Verified & Install-Ready"
                                                 viewModel.showToast("Signed & verified: ${res.outputApk.name}")
+                                            } else if (!res.verification.isVerified) {
+                                                signingStage = "Signature Verification Failed"
+                                                errorMsg = "Signing finished, but ApkVerifier reported errors. Do not install this APK."
                                             } else {
-                                                errorMsg = "Signing finished, but ApkVerifier reported errors. Do not treat this APK as validly signed."
+                                                signingStage = "Signed with Compatibility Issues"
+                                                errorMsg = "Signature verified, but installation diagnostics found blocking issue(s) below."
                                             }
                                         }.onFailure { err ->
                                             errorMsg = err.message ?: "Signing failed"
@@ -713,6 +729,7 @@ fun ApkSigningScreen(initialApkFile: File?, viewModel: NManagerViewModel) {
             signResult?.let { res ->
                 item {
                     val status = ApkSigningEngine.classifySignatureStatus(res.verification)
+                    val diag = validationReport
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(
                             modifier = Modifier
@@ -743,19 +760,94 @@ fun ApkSigningScreen(initialApkFile: File?, viewModel: NManagerViewModel) {
                                 Text("Signer: ${cert.subject}", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text("SHA-256: ${cert.sha256}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
                             }
+                            if (diag != null) {
+                                HorizontalDivider()
+                                Text(
+                                    "Validation & Install Compatibility (${diag.diagnostics.size} checks)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                diag.diagnostics.forEach { d ->
+                                    val tint = when (d.severity) {
+                                        DiagSeverity.PASS -> semantic.success
+                                        DiagSeverity.ERROR -> MaterialTheme.colorScheme.error
+                                        DiagSeverity.WARN -> semantic.warning
+                                        DiagSeverity.INFO -> MaterialTheme.colorScheme.primary
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.surface)
+                                            .padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            "[${d.severity.name}] ${d.title} (${d.code})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = tint
+                                        )
+                                        Text(d.detail, style = MaterialTheme.typography.bodySmall)
+                                        d.solution?.let { sol ->
+                                            Text(
+                                                "Fix: $sol",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            installResult?.let { ir ->
+                                HorizontalDivider()
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (ir.success) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            if (ir.success) "Android Confirmed Install (${ir.androidErrorCode})"
+                                            else "Install Failed (${ir.androidErrorCode})",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (ir.success) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        Text(
+                                            ir.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (ir.success) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        ir.solution?.let {
+                                            Text("Solution: $it", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                                 Button(
-                                    enabled = status == SignatureStatus.VALID,
+                                    enabled = status == SignatureStatus.VALID && !isInstalling,
                                     onClick = {
-                                        runCatching {
-                                            context.startActivity(viewModel.apkEngine.buildInstallApkIntent(res.outputApk))
-                                        }.onFailure { viewModel.showToast("Install launch failed: ${it.message}") }
+                                        isInstalling = true
+                                        installResult = null
+                                        ApkValidationAndDiagnosticsEngine.installViaPackageInstaller(
+                                            context = context,
+                                            apkFile = res.outputApk
+                                        ) { outcome ->
+                                            isInstalling = false
+                                            installResult = outcome
+                                            viewModel.showToast(
+                                                if (outcome.success) "Installed successfully!"
+                                                else "Install failed: ${outcome.androidErrorCode}"
+                                            )
+                                        }
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).testTag("signer_install_apk_btn")
                                 ) {
                                     Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Install")
+                                    Text(if (isInstalling) "Installing…" else "Install")
                                 }
                                 OutlinedButton(
                                     onClick = { viewModel.openViewer(ActiveViewer.SignatureViewer(res.outputApk)) },
