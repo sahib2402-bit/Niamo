@@ -1063,6 +1063,10 @@ fun NManagerRoot(
                             )
                             is ActiveViewer.NBuilder -> NBuilderScreen(
                                 onBack = { viewModel.closeViewer() },
+                                onOpenApkLocation = { folderPath ->
+                                    viewModel.closeViewer()
+                                    viewModel.navigateTo(activePane, folderPath, isSaf = false)
+                                },
                                 onMessage = { viewModel.showToast(it) }
                             )
                             is ActiveViewer.ShowFps -> ShowFpsSettingsScreen(

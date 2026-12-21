@@ -436,8 +436,8 @@ object NApkEditorEngine {
             if (customIconBitmap != null) {
                 emit(NApkEditProgress("Generating lossless density-scaled launcher icons…", 0, totalEntries.coerceAtLeast(1)))
                 val hiResSize = maxOf(customIconBitmap.width, customIconBitmap.height).coerceIn(192, 512)
+                // Only emit standard concrete density buckets + nodpi; never write raster PNGs into mipmap-anydpi
                 val fullDensitySpecs = DENSITY_ICON_SPECS + listOf(
-                    "anydpi" to hiResSize,
                     "nodpi" to hiResSize
                 )
                 for ((bucket, px) in fullDensitySpecs) {
@@ -649,7 +649,10 @@ object NApkEditorEngine {
 
                 // Never silently export an APK whose selected custom icon failed real verification
                 val iconCheckFailed = customIconBitmap != null &&
-                    verification.checks.any { (it.field == "App Icon" || it.field == "Icon Pixel Match") && it.status == VerificationStatus.FAIL }
+                    verification.checks.any {
+                        (it.field == "App Icon" || it.field == "Icon Pixel Match" || it.field == "Installer Icon Compat") &&
+                            it.status == VerificationStatus.FAIL
+                    }
                 if (iconCheckFailed) {
                     val reasons = verification.checks
                         .filter { it.status == VerificationStatus.FAIL }
@@ -935,6 +938,46 @@ object NApkEditorEngine {
                         actual = "Could not extract launcher icon for comparison"
                     )
                 }
+
+                // Cross-check PackageInstaller-critical binary manifest icon references, ARSC densities & 4-byte alignment
+                val installerIssues = mutableListOf<String>()
+                val manifestIconAttrs = ArscIconAndLabelPatcher.inspectManifestIconAttributes(manifestBytes)
+                if (manifestIconAttrs.isEmpty() && targets.allIconResIds.isNotEmpty()) {
+                    installerIssues += "Compiled manifest lost icon attribute references"
+                } else {
+                    val brokenAttr = manifestIconAttrs.firstOrNull {
+                        (it.attrResId != 0x01010002 && it.attrResId != 0x0101052c) ||
+                            (it.valueType != 0x01 && it.valueType != 0x03) ||
+                            (it.valueType == 0x01 && it.valueData == 0)
+                    }
+                    if (brokenAttr != null) {
+                        installerIssues += "Invalid ${brokenAttr.tagName} ${brokenAttr.attrName} attr (resId=0x${Integer.toHexString(brokenAttr.attrResId)}, type=0x${Integer.toHexString(brokenAttr.valueType)})"
+                    }
+                }
+                if (arscBytes != null && targets.allIconResIds.isNotEmpty()) {
+                    val postSnaps = ArscIconAndLabelPatcher.resolveEntriesForResIds(arscBytes, targets.allIconResIds)
+                    val badAnyDpi = postSnaps.values.flatten().firstOrNull { snap ->
+                        val p = snap.stringValue?.lowercase(Locale.ROOT).orEmpty()
+                        snap.density == ArscIconAndLabelPatcher.DENSITY_ANY || p.contains("/mipmap-anydpi/")
+                    }
+                    if (badAnyDpi != null) {
+                        installerIssues += "Raster icon mapped to DENSITY_ANY (0xFFFE): ${badAnyDpi.stringValue}"
+                    }
+                }
+                for (p in expectedDensityIconPaths) {
+                    val offset = ApkZipAligner.inspectEntryDataOffset(outputApk, p)
+                    if (offset == null || offset < 0L || offset % 4L != 0L) {
+                        installerIssues += "Icon entry not STORED 4-byte aligned: $p"
+                        break
+                    }
+                }
+                checks += NApkVerificationItem(
+                    field = "Installer Icon Compat",
+                    status = if (installerIssues.isEmpty()) VerificationStatus.PASS else VerificationStatus.FAIL,
+                    expected = "Valid binary manifest refs, concrete/nodpi ARSC configs & 4-byte aligned STORED PNGs",
+                    actual = if (installerIssues.isEmpty()) "Compatible with Android Package Installer" else installerIssues.first(),
+                    detail = if (installerIssues.size > 1) installerIssues.joinToString("; ") else null
+                )
 
                 // Cross-check what Android PackageManager renders when parsing the archive
                 val pmIcon = ApkLauncherIconResolver.loadViaPackageManager(context, outputApk)

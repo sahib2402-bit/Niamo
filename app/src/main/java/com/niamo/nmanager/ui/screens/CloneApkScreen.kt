@@ -133,13 +133,12 @@ fun CloneApkScreen(apkFile: File, viewModel: NManagerViewModel) {
         else ApkCloneEngine.validatePackageName(newPackageName, originalPkg)
     }
 
-    val outDir = remember(context) {
-        NManagerStorage.clonedApkDir(context)
+    val resolvedLabelForFile = remember(report, apkFile.nameWithoutExtension) {
+        report?.appLabel?.takeIf { it.isNotBlank() && it != report?.manifest?.packageName }
+            ?: apkFile.nameWithoutExtension
     }
-    val previewOutputApk = remember(outDir, newPackageName, apkFile.nameWithoutExtension) {
-        val safeName = newPackageName.trim().ifBlank { "${apkFile.nameWithoutExtension}_clone" }
-            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        File(outDir, "${safeName}_cloned.apk")
+    val previewOutputApk = remember(context, apkFile.absolutePath, resolvedLabelForFile) {
+        ApkCloneEngine.buildCloneOutputFile(context, apkFile, resolvedLabelForFile)
     }
 
     BackHandler { if (!isRunning) viewModel.closeViewer() }
@@ -465,19 +464,22 @@ fun CloneApkScreen(apkFile: File, viewModel: NManagerViewModel) {
                             cloneError = null
                             cloneResult = null
                             scope.launch {
+                                val destFile = ApkCloneEngine.buildCloneOutputFile(context, apkFile, resolvedLabelForFile)
                                 val opts = ApkCloneOptions(
                                     newPackageName = newPackageName.trim(),
                                     newAppName = newAppName.trim(),
                                     useLegacyMethod = useLegacyMethod,
                                     renameProviderAuthorities = renameProviderAuthorities,
                                     renameCustomPermissions = renameCustomPermissions,
+                                    rewriteDexReferences = !useLegacyMethod,
+                                    rewriteResourceXmlReferences = !useLegacyMethod,
                                     autoSign = autoSign,
                                     schemePreset = selectedScheme
                                 )
                                 ApkCloneEngine.cloneApk(
                                     context = context,
                                     sourceApk = apkFile,
-                                    outputApk = previewOutputApk,
+                                    outputApk = destFile,
                                     options = opts
                                 ).collect { p ->
                                     progress = p
@@ -556,9 +558,30 @@ fun CloneApkScreen(apkFile: File, viewModel: NManagerViewModel) {
                             }
                             Text("Output: ${res.outputApk.absolutePath}", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
                             Text(
-                                "Package: ${res.originalPackage} → ${res.newPackage}\nSize: ${FileManagerRepository.formatSize(res.outputApk.length())}\nExpanded relative components: ${res.expandedComponentsCount} • Renamed authorities: ${res.renamedAuthoritiesCount} • Renamed permissions: ${res.renamedPermissionsCount}",
+                                "Method: ${res.methodLabel} • Package: ${res.originalPackage} → ${res.newPackage}\n" +
+                                    "Size: ${FileManagerRepository.formatSize(res.outputApk.length())}\n" +
+                                    "Expanded components: ${res.expandedComponentsCount} • Authorities: ${res.renamedAuthoritiesCount} • Permissions: ${res.renamedPermissionsCount}" +
+                                    (res.dexStats?.let { "\nDEX: ${it.dexFilesScanned} scanned, ${it.dexFilesModified} updated, ${it.stringsRewritten} strings rewritten, ${it.preservedClassReferences} class refs kept" } ?: "") +
+                                    (if (res.resourceXmlPatchedCount > 0) "\nResource XML patched: ${res.resourceXmlPatchedCount}" else ""),
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            res.validationReport?.let { valRep ->
+                                HorizontalDivider()
+                                Text("Validation • ${valRep.summary}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                valRep.checks.forEach { chk ->
+                                    val badgeColor = when (chk.status) {
+                                        com.niamo.nmanager.apk.CloneCheckStatus.PASS -> semantic.success
+                                        com.niamo.nmanager.apk.CloneCheckStatus.WARN -> semantic.warning
+                                        com.niamo.nmanager.apk.CloneCheckStatus.FAIL -> MaterialTheme.colorScheme.error
+                                        com.niamo.nmanager.apk.CloneCheckStatus.INFO -> MaterialTheme.colorScheme.primary
+                                    }
+                                    Text(
+                                        "[${chk.status.badge}] ${chk.title}: ${chk.detail}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = badgeColor
+                                    )
+                                }
+                            }
                             if (res.warnings.isNotEmpty()) {
                                 HorizontalDivider()
                                 Text("Notes & Warnings", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -567,18 +590,26 @@ fun CloneApkScreen(apkFile: File, viewModel: NManagerViewModel) {
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    enabled = res.signedAndVerified,
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(viewModel.apkEngine.buildInstallApkIntent(res.outputApk))
-                                        }.onFailure { viewModel.showToast("Install failed: ${it.message}") }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Install")
+                                if (res.signedAndVerified) {
+                                    Button(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(viewModel.apkEngine.buildInstallApkIntent(res.outputApk))
+                                            }.onFailure { viewModel.showToast("Install failed: ${it.message}") }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.InstallMobile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Install")
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { viewModel.openViewer(ActiveViewer.ApkSignerTool(res.outputApk)) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Sign APK")
+                                    }
                                 }
                                 OutlinedButton(
                                     onClick = { viewModel.openViewer(ActiveViewer.SignatureViewer(res.outputApk)) },

@@ -82,6 +82,7 @@ import java.util.Locale
 @Composable
 fun NBuilderScreen(
     onBack: () -> Unit,
+    onOpenApkLocation: ((String) -> Unit)? = null,
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -149,6 +150,7 @@ fun NBuilderScreen(
                 activeProject = updated
                 scope.launch { reload() }
             },
+            onOpenApkLocation = onOpenApkLocation,
             onBack = {
                 activeProject = null
                 scope.launch { reload() }
@@ -427,10 +429,10 @@ fun NBuilderScreen(
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Icon(Icons.Filled.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                        Text("Honest Build Engine Mode", fontWeight = FontWeight.Bold)
+                                        Text("On-Device HTML-to-APK Engine", fontWeight = FontWeight.Bold)
                                     }
                                     Text(
-                                        "Android devices do not bundle aapt2, javac, d8, or Gradle. Without a WebView template APK, N Builder exports a complete, build-ready native Android Studio + GitHub Actions Gradle project ZIP — never a fake .apk.",
+                                        "N Builder compiles HTML/CSS/JS projects directly on-device into real signed Android APKs (binary AndroidManifest.xml, UTF-8 resources.arsc, multi-density launcher icons, Dalvik classes.dex WebView engine, Zip-aligned & V1/V2/V3 signed) saved to N Manager/APK/. You can also export a Gradle project ZIP anytime.",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }

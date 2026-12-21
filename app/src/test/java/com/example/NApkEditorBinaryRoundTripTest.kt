@@ -65,9 +65,10 @@ class NApkEditorBinaryRoundTripTest {
         )
         val icLauncherValues = launcherSnaps.getValue(0x7f020000)
         assertEquals("res/mipmap-mdpi/n_mgr_ic.png", icLauncherValues.first { it.density == 160 }.stringValue)
-        assertEquals("res/mipmap-xxxhdpi/n_mgr_ic.png", icLauncherValues.first { it.density == 0xFFFE }.stringValue)
+        assertTrue("ic_launcher must not remain in DENSITY_ANY (0xFFFE)", icLauncherValues.none { it.density == 0xFFFE })
 
         val roundValues = launcherSnaps.getValue(0x7f020001)
+        assertTrue("roundIcon must not remain in DENSITY_ANY (0xFFFE)", roundValues.none { it.density == 0xFFFE })
         assertEquals("res/mipmap-xxxhdpi/n_mgr_ic.png", roundValues.first().stringValue)
 
         // Label updated while unrelated string stays untouched

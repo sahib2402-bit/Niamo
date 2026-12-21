@@ -96,6 +96,7 @@ fun ApkToolkitScreen(apkFile: File, viewModel: NManagerViewModel, initialTab: In
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var decodedSubXml by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showNativeCloneDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(apkFile.absolutePath) {
         loading = true
@@ -239,7 +240,7 @@ fun ApkToolkitScreen(apkFile: File, viewModel: NManagerViewModel, initialTab: In
                                 modifier = Modifier.testTag("toolkit_signer_btn")
                             ) { Text("Sign APK") }
                             OutlinedButton(
-                                onClick = { viewModel.openViewer(ActiveViewer.CloneApkTool(apkFile)) },
+                                onClick = { showNativeCloneDialog = true },
                                 modifier = Modifier.testTag("toolkit_clone_btn")
                             ) { Text("Clone APK") }
                             OutlinedButton(
@@ -523,6 +524,15 @@ fun ApkToolkitScreen(apkFile: File, viewModel: NManagerViewModel, initialTab: In
                 }
             },
             confirmButton = { TextButton(onClick = { decodedSubXml = null }) { Text("Close") } }
+        )
+    }
+
+    if (showNativeCloneDialog) {
+        com.niamo.nmanager.ui.components.MtNativeCloneApkDialog(
+            initialApkFile = apkFile,
+            viewModel = viewModel,
+            onDismiss = { showNativeCloneDialog = false },
+            onOpenAdvanced = { viewModel.openViewer(ActiveViewer.CloneApkTool(apkFile)) }
         )
     }
 }

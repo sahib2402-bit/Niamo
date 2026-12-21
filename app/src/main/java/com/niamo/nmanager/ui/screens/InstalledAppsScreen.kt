@@ -120,6 +120,7 @@ fun InstalledAppsScreen(viewModel: NManagerViewModel) {
     var longPressApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
     var extractTargetApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
     var openWithApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+    var cloneTargetApk by remember { mutableStateOf<File?>(null) }
 
     fun reload() {
         scope.launch {
@@ -442,11 +443,20 @@ fun InstalledAppsScreen(viewModel: NManagerViewModel) {
                 "DEX Editor plus" to { viewModel.openViewer(ActiveViewer.DexAnalyzer(chosen.baseApkFile)) },
                 "Manifest Editor" to { viewModel.openViewer(ActiveViewer.ManifestEditor(chosen.baseApkFile)) },
                 "ARSC / Resources Inspector" to { viewModel.openViewer(ActiveViewer.ApkInspector(chosen.baseApkFile, initialTab = 2)) },
-                "Clone APK" to { viewModel.openViewer(ActiveViewer.CloneApkTool(chosen.baseApkFile)) },
+                "Clone APK" to { cloneTargetApk = chosen.baseApkFile },
                 "Optimize APK" to { viewModel.openViewer(ActiveViewer.OptimizeApkTool(chosen.baseApkFile)) },
                 "Signature Information" to { viewModel.openViewer(ActiveViewer.SignatureViewer(chosen.baseApkFile)) }
             ),
             onDismiss = { openWithApp = null }
+        )
+    }
+
+    cloneTargetApk?.let { target ->
+        com.niamo.nmanager.ui.components.MtNativeCloneApkDialog(
+            initialApkFile = target,
+            viewModel = viewModel,
+            onDismiss = { cloneTargetApk = null },
+            onOpenAdvanced = { viewModel.openViewer(ActiveViewer.CloneApkTool(target)) }
         )
     }
 }

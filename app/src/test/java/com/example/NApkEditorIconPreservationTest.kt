@@ -252,39 +252,58 @@ class NApkEditorIconPreservationTest {
             assertNotNull(result.iconSimilarityPercent)
             assertTrue("Expected >= 90% icon pixel similarity, got ${result.iconSimilarityPercent}", result.iconSimilarityPercent!! >= 90.0)
             assertTrue(result.verificationChecks.any { it.field == "Icon Pixel Match" && it.status == VerificationStatus.PASS })
+            assertTrue(result.verificationChecks.any { it.field == "Installer Icon Compat" && it.status == VerificationStatus.PASS })
 
-            // Verify EVERY config slot across ALL 3 icon resource IDs points to STORED injected PNGs (zero XML!)
+            // Verify EVERY config slot across ALL 3 icon resource IDs points to STORED 4-byte aligned injected PNGs (zero XML, zero 0xFFFE anydpi!)
             ZipFile(outputApk).use { zip ->
+                assertNull("Must NOT write raster PNG to res/mipmap-anydpi/", zip.getEntry("res/mipmap-anydpi/n_mgr_ic.png"))
+                val outManifest = zip.getInputStream(zip.getEntry("AndroidManifest.xml")).use { it.readBytes() }
+                val iconAttrs = ArscIconAndLabelPatcher.inspectManifestIconAttributes(outManifest)
+                assertTrue("Manifest must preserve icon & roundIcon attrs", iconAttrs.size >= 4)
+                iconAttrs.forEach { attr ->
+                    assertTrue("Expected icon/roundIcon attr resId, got 0x${Integer.toHexString(attr.attrResId)}",
+                        attr.attrResId == 0x01010002 || attr.attrResId == 0x0101052c)
+                    assertEquals("Expected TYPE_REFERENCE for ${attr.tagName}.${attr.attrName}", 0x01, attr.valueType)
+                    assertTrue("Resource ID must be non-zero", attr.valueData != 0)
+                }
+
                 val outArsc = zip.getInputStream(zip.getEntry("resources.arsc")).use { it.readBytes() }
+                assertTrue("Patched resources.arsc must remain structurally valid", ArscIconAndLabelPatcher.verifyArscStructure(outArsc))
                 val snaps = ArscIconAndLabelPatcher.resolveEntriesForResIds(
                     outArsc,
                     setOf(0x7f020000, 0x7f020001, 0x7f020002)
                 )
                 assertEquals(3, snaps.size)
                 snaps.values.flatten().forEach { snap ->
+                    assertTrue("Icon must NOT sit in DENSITY_ANY (0xFFFE) chunk: resId=0x${Integer.toHexString(snap.resId)}",
+                        snap.density != ArscIconAndLabelPatcher.DENSITY_ANY)
                     val path = snap.stringValue
                     assertNotNull(path)
                     assertTrue("Expected injected PNG path, got $path", path!!.endsWith(".png"))
+                    assertFalse("Must not point to mipmap-anydpi PNG: $path", path.contains("/mipmap-anydpi/"))
                     val entry = zip.getEntry(path)
                     assertNotNull("Missing ZIP entry $path", entry)
                     assertEquals("Injected PNG should be STORED: $path", ZipEntry.STORED, entry.method)
+                    val offset = com.niamo.nmanager.apk.ApkZipAligner.inspectEntryDataOffset(outputApk, path)
+                    assertNotNull("Could not inspect offset for $path", offset)
+                    assertTrue("Injected PNG must be 4-byte aligned STORED: $path offset=$offset", offset!! >= 0L && offset % 4L == 0L)
                 }
 
-                // Check non-square aspect ratio preserved in injected anydpi/xxxhdpi PNG
-                val anydpiEntry = zip.getEntry("res/mipmap-anydpi/n_mgr_ic.png")
-                assertNotNull("Expected high-res anydpi PNG", anydpiEntry)
-                val anydpiBytes = zip.getInputStream(anydpiEntry).use { it.readBytes() }
-                val anydpiBmp = BitmapFactory.decodeByteArray(anydpiBytes, 0, anydpiBytes.size)
-                assertNotNull(anydpiBmp)
+                // Check non-square aspect ratio preserved in injected nodpi PNG
+                val nodpiEntry = zip.getEntry("res/mipmap-nodpi/n_mgr_ic.png")
+                assertNotNull("Expected high-res nodpi PNG", nodpiEntry)
+                val nodpiBytes = zip.getInputStream(nodpiEntry).use { it.readBytes() }
+                val nodpiBmp = BitmapFactory.decodeByteArray(nodpiBytes, 0, nodpiBytes.size)
+                assertNotNull(nodpiBmp)
                 try {
                     // Top margin must be transparent because source was 320x160 (2:1)
-                    assertEquals(0, Color.alpha(anydpiBmp.getPixel(anydpiBmp.width / 2, 4)))
+                    assertEquals(0, Color.alpha(nodpiBmp.getPixel(nodpiBmp.width / 2, 4)))
                     // Center circle must be red
-                    val center = anydpiBmp.getPixel(anydpiBmp.width / 2, anydpiBmp.height / 2)
+                    val center = nodpiBmp.getPixel(nodpiBmp.width / 2, nodpiBmp.height / 2)
                     assertTrue("Expected red center pixel, got R=${Color.red(center)} G=${Color.green(center)} B=${Color.blue(center)}",
                         Color.red(center) > 180 && Color.blue(center) < 90)
                 } finally {
-                    anydpiBmp.recycle()
+                    nodpiBmp.recycle()
                 }
             }
 
@@ -352,6 +371,167 @@ class NApkEditorIconPreservationTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun patchArscMovesMixedAnydpiOnlyIconToNodpiWhilePreservingNonIconXml() {
+        val globalStrings = listOf(
+            "res/mipmap-anydpi-v26/ic_launcher.xml",
+            "res/mipmap-anydpi-v26/ic_notification.xml"
+        )
+        val arsc = buildMixedAnydpiArsc(globalStrings, sparse = false)
+        val patched = ArscIconAndLabelPatcher.patchArsc(
+            arscBytes = arsc,
+            iconResIds = setOf(0x7f010000),
+            labelResIds = emptySet(),
+            newAppName = null,
+            iconPathsByDensity = mapOf("xxxhdpi" to "res/mipmap-xxxhdpi/n_mgr_ic.png", "nodpi" to "res/mipmap-nodpi/n_mgr_ic.png")
+        ).getOrThrow()
+
+        assertTrue("All icon configs must verify", patched.verifiedAllIconConfigs)
+        assertTrue(ArscIconAndLabelPatcher.verifyArscStructure(patched.patchedBytes))
+
+        val snaps = ArscIconAndLabelPatcher.resolveEntriesForResIds(patched.patchedBytes, setOf(0x7f010000, 0x7f010001))
+        val iconSnaps = snaps[0x7f010000].orEmpty()
+        assertEquals(1, iconSnaps.size)
+        assertEquals(0xFFFF, iconSnaps[0].density)
+        assertEquals("res/mipmap-nodpi/n_mgr_ic.png", iconSnaps[0].stringValue)
+
+        val notifSnaps = snaps[0x7f010001].orEmpty()
+        assertEquals(1, notifSnaps.size)
+        assertEquals(0xFFFE, notifSnaps[0].density)
+        assertEquals("res/mipmap-anydpi-v26/ic_notification.xml", notifSnaps[0].stringValue)
+    }
+
+    @Test
+    fun patchArscCompactsMixedSparseAnydpiIconIntoValidNodpiChunk() {
+        val globalStrings = listOf(
+            "res/mipmap-anydpi-v26/ic_launcher.xml",
+            "res/mipmap-anydpi-v26/ic_notification.xml"
+        )
+        val arsc = buildMixedAnydpiArsc(globalStrings, sparse = true)
+        val patched = ArscIconAndLabelPatcher.patchArsc(
+            arscBytes = arsc,
+            iconResIds = setOf(0x7f010000),
+            labelResIds = emptySet(),
+            newAppName = null,
+            iconPathsByDensity = mapOf("xxxhdpi" to "res/mipmap-xxxhdpi/n_mgr_ic.png", "nodpi" to "res/mipmap-nodpi/n_mgr_ic.png")
+        ).getOrThrow()
+
+        assertTrue("All icon configs must verify for sparse anydpi", patched.verifiedAllIconConfigs)
+        assertTrue(ArscIconAndLabelPatcher.verifyArscStructure(patched.patchedBytes))
+
+        val snaps = ArscIconAndLabelPatcher.resolveEntriesForResIds(patched.patchedBytes, setOf(0x7f010000, 0x7f010001))
+        val iconSnaps = snaps[0x7f010000].orEmpty()
+        assertEquals(1, iconSnaps.size)
+        assertEquals(0xFFFF, iconSnaps[0].density)
+        assertEquals("res/mipmap-nodpi/n_mgr_ic.png", iconSnaps[0].stringValue)
+
+        val notifSnaps = snaps[0x7f010001].orEmpty()
+        assertEquals(1, notifSnaps.size)
+        assertEquals(0xFFFE, notifSnaps[0].density)
+        assertEquals("res/mipmap-anydpi-v26/ic_notification.xml", notifSnaps[0].stringValue)
+    }
+
+    private fun buildMixedAnydpiArsc(globalStrings: List<String>, sparse: Boolean): ByteArray {
+        val globalPool = buildStringPool(globalStrings)
+        val typePool = buildStringPool(listOf("mipmap"))
+        val keyPool = buildStringPool(listOf("ic_launcher", "ic_notification"))
+
+        val typeSpec = ByteBuffer.allocate(16 + 2 * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(0x0202.toShort())
+            putShort(16.toShort())
+            putInt(24)
+            put(1.toByte())
+            put(0.toByte())
+            putShort(0.toShort())
+            putInt(2)
+            putInt(0)
+            putInt(0)
+        }.array()
+
+        val typeChunk = if (sparse) {
+            buildSparseTypeChunk(1, 0xFFFE, listOf(Triple(0, 0, 0), Triple(1, 1, 1)))
+        } else {
+            buildTypeChunk(1, 0xFFFE, 2, listOf(Triple(0, 0, 0), Triple(1, 1, 1)))
+        }
+
+        val pkgHeaderSize = 288
+        val pkgBody = ByteArrayOutputStream().apply {
+            write(typePool)
+            write(keyPool)
+            write(typeSpec)
+            write(typeChunk)
+        }.toByteArray()
+        val pkgSize = pkgHeaderSize + pkgBody.size
+        val pkgHeader = ByteBuffer.allocate(pkgHeaderSize).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(0x0200.toShort())
+            putShort(pkgHeaderSize.toShort())
+            putInt(pkgSize)
+            putInt(0x7f)
+            put("com.test.mixed".toByteArray(Charsets.UTF_16LE))
+            position(12 + 256)
+            putInt(pkgHeaderSize)
+            putInt(1)
+            putInt(pkgHeaderSize + typePool.size)
+            putInt(2)
+            putInt(0)
+        }.array()
+        val totalSize = 12 + globalPool.size + pkgHeader.size + pkgBody.size
+        return ByteBuffer.allocate(totalSize).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(0x0002.toShort())
+            putShort(12.toShort())
+            putInt(totalSize)
+            putInt(1)
+            put(globalPool)
+            put(pkgHeader)
+            put(pkgBody)
+        }.array()
+    }
+
+    private fun buildSparseTypeChunk(
+        typeId: Int,
+        density: Int,
+        entries: List<Triple<Int, Int, Int>>
+    ): ByteArray {
+        val configSize = 64
+        val headerSize = 20 + configSize
+        val dataOut = ByteArrayOutputStream()
+        val offsetsBuf = ByteBuffer.allocate(entries.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        for ((idx, keyIdx, strIdx) in entries) {
+            offsetsBuf.putShort(idx.toShort())
+            offsetsBuf.putShort((dataOut.size() / 4).toShort())
+            dataOut.write(
+                ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).apply {
+                    putShort(8.toShort())
+                    putShort(0.toShort())
+                    putInt(keyIdx)
+                    putShort(8.toShort())
+                    put(0.toByte())
+                    put(0x03.toByte())
+                    putInt(strIdx)
+                }.array()
+            )
+        }
+        val offsetBytes = offsetsBuf.array()
+        val entriesData = dataOut.toByteArray()
+        val entriesStart = headerSize + offsetBytes.size
+        val chunkSize = entriesStart + entriesData.size
+        return ByteBuffer.allocate(chunkSize).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(0x0201.toShort())
+            putShort(headerSize.toShort())
+            putInt(chunkSize)
+            put(typeId.toByte())
+            put(0x01.toByte()) // TYPE_FLAG_SPARSE
+            putShort(0.toShort())
+            putInt(entries.size)
+            putInt(entriesStart)
+            putInt(configSize)
+            putShort(34, density.toShort())
+            position(headerSize)
+            put(offsetBytes)
+            put(entriesData)
+        }.array()
     }
 
     private fun writeStored(zos: ZipOutputStream, name: String, bytes: ByteArray) {

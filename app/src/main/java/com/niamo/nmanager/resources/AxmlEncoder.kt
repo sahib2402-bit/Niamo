@@ -51,6 +51,46 @@ object AxmlEncoder {
     private const val TYPE_INT_BOOLEAN = 0x12
     private const val TYPE_FIRST_COLOR = 0x1C
 
+    private val coreAndroidAttrIds: Map<String, Int> = mapOf(
+        "theme" to 0x01010000,
+        "label" to 0x01010001,
+        "icon" to 0x01010002,
+        "name" to 0x01010003,
+        "manageSpaceActivity" to 0x01010004,
+        "permission" to 0x01010006,
+        "readPermission" to 0x01010007,
+        "writePermission" to 0x01010008,
+        "sharedUserId" to 0x0101000b,
+        "enabled" to 0x0101000e,
+        "exported" to 0x01010010,
+        "process" to 0x01010011,
+        "taskAffinity" to 0x01010012,
+        "authorities" to 0x01010018,
+        "launchMode" to 0x0101001d,
+        "screenOrientation" to 0x0101001e,
+        "configChanges" to 0x0101001f,
+        "targetPackage" to 0x01010021,
+        "value" to 0x01010024,
+        "targetActivity" to 0x01010202,
+        "minSdkVersion" to 0x0101020c,
+        "versionCode" to 0x0101021b,
+        "versionName" to 0x0101021c,
+        "windowSoftInputMode" to 0x0101022b,
+        "targetSdkVersion" to 0x01010270,
+        "backupAgent" to 0x0101027f,
+        "allowBackup" to 0x01010280,
+        "contentAuthority" to 0x01010290,
+        "logo" to 0x010102be,
+        "hardwareAccelerated" to 0x010102d3,
+        "supportsRtl" to 0x010103af,
+        "banner" to 0x010103f2,
+        "usesCleartextTraffic" to 0x010104ec,
+        "roundIcon" to 0x0101052c,
+        "appComponentFactory" to 0x0101057a,
+        "isSplitRequired" to 0x01010591,
+        "splitTypes" to 0x0101064f
+    )
+
     private val androidAttrIds: Map<String, Int> by lazy {
         val map = HashMap<String, Int>(512)
         runCatching {
@@ -60,6 +100,7 @@ object AxmlEncoder {
                 }
             }
         }
+        coreAndroidAttrIds.forEach { (k, v) -> map.putIfAbsent(k, v) }
         map
     }
 

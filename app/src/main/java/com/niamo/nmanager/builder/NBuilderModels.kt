@@ -12,6 +12,12 @@ enum class NBuilderOutputKind {
     GRADLE_PROJECT_ZIP
 }
 
+enum class NBuilderOrientation(val label: String, val manifestInt: Int) {
+    AUTO("Auto", -1),
+    PORTRAIT("Portrait", 1),
+    LANDSCAPE("Landscape", 0)
+}
+
 enum class NBuilderSplashMode(val label: String) {
     NONE("Disabled"),
     APP_ICON("App Logo"),
@@ -41,7 +47,15 @@ data class NBuilderProject(
     val createdAtMs: Long = System.currentTimeMillis(),
     val updatedAtMs: Long = System.currentTimeMillis(),
     val lastBuildOutputPath: String? = null,
-    val lastBuildOutputKind: NBuilderOutputKind? = null
+    val lastBuildOutputKind: NBuilderOutputKind? = null,
+    val minSdk: Int = 24,
+    val targetSdk: Int = 35,
+    val statusBarColorHex: String = "#6D28D9",
+    val navigationBarColorHex: String = "#FFFFFF",
+    val orientation: NBuilderOrientation = NBuilderOrientation.AUTO,
+    val fullscreen: Boolean = false,
+    val enableFilePicker: Boolean = true,
+    val enableZoom: Boolean = false
 ) {
     val projectDir: File get() = File(projectDirPath)
     val webDir: File get() = File(projectDir, "www")

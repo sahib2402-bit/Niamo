@@ -387,6 +387,7 @@ fun MtFunctionMenuDialog(
     val scope = rememberCoroutineScope()
 
     var showCloneDialog by remember { mutableStateOf(false) }
+    var showNativeCloneDialog by remember { mutableStateOf(false) }
     var showHashDialog by remember { mutableStateOf(false) }
     var hashResult by remember { mutableStateOf<FileChecksums?>(null) }
     var optimizing by remember { mutableStateOf(false) }
@@ -397,8 +398,8 @@ fun MtFunctionMenuDialog(
             viewModel.openViewer(ActiveViewer.ApkSignerTool(apkFile))
         },
         "Clone APK" to {
-            onDismiss(); onCloseParent()
-            viewModel.openViewer(ActiveViewer.CloneApkTool(apkFile))
+            showNativeCloneDialog = true
+            Unit
         },
         "Optimize APK" to {
             onDismiss(); onCloseParent()
@@ -517,6 +518,22 @@ fun MtFunctionMenuDialog(
                 }
             }
         }
+    }
+
+    if (showNativeCloneDialog) {
+        MtNativeCloneApkDialog(
+            initialApkFile = apkFile,
+            viewModel = viewModel,
+            onDismiss = {
+                showNativeCloneDialog = false
+                onDismiss()
+            },
+            onOpenAdvanced = {
+                showNativeCloneDialog = false
+                onDismiss(); onCloseParent()
+                viewModel.openViewer(ActiveViewer.CloneApkTool(apkFile))
+            }
+        )
     }
 
     if (showCloneDialog) {

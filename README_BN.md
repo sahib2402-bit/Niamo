@@ -91,8 +91,11 @@
 ./gradlew testDebugUnitTest
 
 # অস্থায়ী Mr TK CI সাইনিং দিয়ে লোকালি বিল্ড করুন
-bash scripts/ci-prepare-signing.sh auto
-./gradlew --init-script scripts/mr-tk-ci.init.gradle :app:assembleDebug :app:assembleRelease
+ENV_FILE="$(mktemp)"
+GITHUB_ENV="$ENV_FILE" bash scripts/ci-prepare-signing.sh auto
+set -a && . "$ENV_FILE" && set +a
+./gradlew --no-daemon --init-script scripts/mr-tk-ci.init.gradle :app:assembleDebug :app:assembleRelease
+rm -rf ci-signing "$ENV_FILE"
 ```
 
 ---

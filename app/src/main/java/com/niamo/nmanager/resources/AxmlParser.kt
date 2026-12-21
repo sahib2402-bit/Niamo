@@ -59,6 +59,46 @@ object AxmlParser {
     private const val TYPE_FIRST_COLOR = 0x1C
     private const val TYPE_LAST_COLOR = 0x1F
 
+    private val coreAttrIdToName: Map<Int, String> = mapOf(
+        0x01010000 to "theme",
+        0x01010001 to "label",
+        0x01010002 to "icon",
+        0x01010003 to "name",
+        0x01010004 to "manageSpaceActivity",
+        0x01010006 to "permission",
+        0x01010007 to "readPermission",
+        0x01010008 to "writePermission",
+        0x0101000b to "sharedUserId",
+        0x0101000e to "enabled",
+        0x01010010 to "exported",
+        0x01010011 to "process",
+        0x01010012 to "taskAffinity",
+        0x01010018 to "authorities",
+        0x0101001d to "launchMode",
+        0x0101001e to "screenOrientation",
+        0x0101001f to "configChanges",
+        0x01010021 to "targetPackage",
+        0x01010024 to "value",
+        0x01010202 to "targetActivity",
+        0x0101020c to "minSdkVersion",
+        0x0101021b to "versionCode",
+        0x0101021c to "versionName",
+        0x0101022b to "windowSoftInputMode",
+        0x01010270 to "targetSdkVersion",
+        0x0101027f to "backupAgent",
+        0x01010280 to "allowBackup",
+        0x01010290 to "contentAuthority",
+        0x010102be to "logo",
+        0x010102d3 to "hardwareAccelerated",
+        0x010103af to "supportsRtl",
+        0x010103f2 to "banner",
+        0x010104ec to "usesCleartextTraffic",
+        0x0101052c to "roundIcon",
+        0x0101057a to "appComponentFactory",
+        0x01010591 to "isSplitRequired",
+        0x0101064f to "splitTypes"
+    )
+
     fun decodeXml(bytes: ByteArray, resourceIdMap: Map<Int, String> = emptyMap()): Result<String> = runCatching {
         if (bytes.isEmpty()) throw IllegalArgumentException("Empty binary XML buffer")
         val trimmed = bytes.decodeToString().trimStart()
@@ -74,6 +114,7 @@ object AxmlParser {
         }
 
         var strings: List<String> = emptyList()
+        var resourceMap: IntArray = IntArray(0)
         val namespaces = mutableMapOf<String, String>() // uri -> prefix
         val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n")
         var indent = 0
@@ -96,7 +137,16 @@ object AxmlParser {
                 }
 
                 CHUNK_XML_RESOURCE_MAP -> {
-                    // Skip resource ID map; attribute names still resolve via string pool
+                    val count = (chunkSize - headerSize) / 4
+                    if (count > 0) {
+                        resourceMap = IntArray(count)
+                        buf.position(chunkStart + headerSize)
+                        for (i in 0 until count) {
+                            if (buf.position() + 4 <= chunkStart + chunkSize) {
+                                resourceMap[i] = buf.int
+                            }
+                        }
+                    }
                 }
 
                 CHUNK_XML_START_NAMESPACE -> {
@@ -151,7 +201,13 @@ object AxmlParser {
                         val aValueType = buf.get().toInt() and 0xFF
                         val aValueData = buf.int
 
-                        val aName = strings.getOrNull(aNameIdx) ?: "attr"
+                        val rawAttrName = strings.getOrNull(aNameIdx).orEmpty()
+                        val aName = if (rawAttrName.isNotBlank()) {
+                            rawAttrName
+                        } else {
+                            val attrResId = if (aNameIdx in resourceMap.indices) resourceMap[aNameIdx] else 0
+                            coreAttrIdToName[attrResId] ?: "attr"
+                        }
                         val aNs = if (aNsIdx >= 0) strings.getOrNull(aNsIdx) else null
                         val prefix = if (!aNs.isNullOrEmpty()) namespaces[aNs] ?: "android" else null
                         val attrQName = if (prefix != null) "$prefix:$aName" else aName

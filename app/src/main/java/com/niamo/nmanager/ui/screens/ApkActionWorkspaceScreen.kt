@@ -133,6 +133,7 @@ fun ApkActionWorkspaceScreen(
     var showHashDialog by remember { mutableStateOf(false) }
     var hashResult by remember { mutableStateOf<FileChecksums?>(null) }
     var showCloneDialog by remember { mutableStateOf(false) }
+    var showNativeCloneDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(apkFile.absolutePath, installedPackageName) {
         loading = true
@@ -400,7 +401,7 @@ fun ApkActionWorkspaceScreen(
                         showMoreSheet = false; viewModel.openViewer(ActiveViewer.ApkSignerTool(apkFile))
                     }),
                     Triple("Clone APK", Icons.Default.ContentCopy, {
-                        showMoreSheet = false; viewModel.openViewer(ActiveViewer.CloneApkTool(apkFile))
+                        showMoreSheet = false; showNativeCloneDialog = true
                     }),
                     Triple("Optimize APK", Icons.Default.Build, {
                         showMoreSheet = false; viewModel.openViewer(ActiveViewer.OptimizeApkTool(apkFile))
@@ -506,6 +507,15 @@ fun ApkActionWorkspaceScreen(
             packageName = report?.manifest?.packageName ?: apkFile.nameWithoutExtension,
             viewModel = viewModel,
             onDismiss = { showCloneDialog = false }
+        )
+    }
+
+    if (showNativeCloneDialog) {
+        com.niamo.nmanager.ui.components.MtNativeCloneApkDialog(
+            initialApkFile = apkFile,
+            viewModel = viewModel,
+            onDismiss = { showNativeCloneDialog = false },
+            onOpenAdvanced = { viewModel.openViewer(ActiveViewer.CloneApkTool(apkFile)) }
         )
     }
 }

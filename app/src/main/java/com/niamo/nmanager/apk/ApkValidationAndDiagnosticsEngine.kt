@@ -598,8 +598,30 @@ object ApkValidationAndDiagnosticsEngine {
 
         runCatching {
             val pi = appCtx.packageManager.packageInstaller
+            val archiveInfo = runCatching {
+                val pm = appCtx.packageManager
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+                }
+            }.getOrNull()
+            archiveInfo?.applicationInfo?.apply {
+                sourceDir = apkFile.absolutePath
+                publicSourceDir = apkFile.absolutePath
+            }
+            val sessionIcon = runCatching {
+                ApkLauncherIconResolver.extractBestIconFromApk(appCtx, apkFile, preferDirectRaster = true).bitmap
+            }.getOrNull()
+            val sessionLabel = runCatching {
+                archiveInfo?.applicationInfo?.loadLabel(appCtx.packageManager)?.toString()?.takeIf { it.isNotBlank() }
+            }.getOrNull()
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 setSize(apkFile.length())
+                archiveInfo?.packageName?.takeIf { it.isNotBlank() }?.let { setAppPackageName(it) }
+                sessionLabel?.let { setAppLabel(it) }
+                sessionIcon?.let { setAppIcon(it) }
             }
             val sessionId = pi.createSession(params)
             val session = pi.openSession(sessionId)

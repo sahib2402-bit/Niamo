@@ -91,9 +91,12 @@ Then run the workflow manually with `signing_mode = personal` (or push to `main`
 # Run unit & Robolectric tests
 ./gradlew testDebugUnitTest
 
-# Build with temporary Mr TK CI signing locally
-bash scripts/ci-prepare-signing.sh auto
-./gradlew --init-script scripts/mr-tk-ci.init.gradle :app:assembleDebug :app:assembleRelease
+# Build with temporary Mr TK CI signing locally (exports env vars cleanly)
+ENV_FILE="$(mktemp)"
+GITHUB_ENV="$ENV_FILE" bash scripts/ci-prepare-signing.sh auto
+set -a && . "$ENV_FILE" && set +a
+./gradlew --no-daemon --init-script scripts/mr-tk-ci.init.gradle :app:assembleDebug :app:assembleRelease
+rm -rf ci-signing "$ENV_FILE"
 ```
 
 ---

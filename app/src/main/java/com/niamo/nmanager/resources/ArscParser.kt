@@ -219,7 +219,7 @@ object ArscParser {
 
             val field0 = buf.short.toInt() and 0xFFFF
             val entryFlags = buf.short.toInt() and 0xFFFF
-            val isCompactEntry = (entryFlags and ENTRY_FLAG_COMPACT) != 0 || (typeFlags and ENTRY_FLAG_COMPACT) != 0
+            val isCompactEntry = (entryFlags and ENTRY_FLAG_COMPACT) != 0
 
             if (isCompactEntry) {
                 // Compact entry: uint16 key, uint16 flags (dataType in high byte), uint32 data

@@ -56,6 +56,7 @@ object ArscIconAndLabelPatcher {
     private const val RES_STRING_POOL_TYPE = 0x0001
     private const val RES_TABLE_PACKAGE_TYPE = 0x0200
     private const val RES_TABLE_TYPE_TYPE = 0x0201
+    private const val RES_TABLE_TYPE_SPEC_TYPE = 0x0202
 
     private const val CHUNK_XML = 0x0003
     private const val CHUNK_XML_RESOURCE_MAP = 0x0180
@@ -85,6 +86,100 @@ object ArscIconAndLabelPatcher {
     private const val DENSITY_XHDPI = 320
     private const val DENSITY_XXHDPI = 480
     private const val DENSITY_XXXHDPI = 640
+    internal const val DENSITY_ANY = 0xFFFE
+    internal const val DENSITY_NODPI = 0xFFFF
+
+    data class ManifestIconAttributeStatus(
+        val tagName: String,
+        val attrName: String,
+        val attrResId: Int,
+        val valueType: Int,
+        val valueData: Int
+    )
+
+    /**
+     * Inspects raw binary `AndroidManifest.xml` and returns every `icon` / `roundIcon` attribute
+     * found on `<application>`, `<activity>`, and `<activity-alias>` along with its binary resource
+     * map ID and typed value so callers can verify PackageInstaller-visible manifest references.
+     */
+    fun inspectManifestIconAttributes(manifestBytes: ByteArray): List<ManifestIconAttributeStatus> {
+        if (manifestBytes.size < 8) return emptyList()
+        val buf = ByteBuffer.wrap(manifestBytes).order(ByteOrder.LITTLE_ENDIAN)
+        val rootType = buf.short.toInt() and 0xFFFF
+        val rootHeaderSize = buf.short.toInt() and 0xFFFF
+        val rootSize = minOf(buf.int, manifestBytes.size)
+        if (rootType != CHUNK_XML) return emptyList()
+
+        var strings: List<String> = emptyList()
+        var resourceMap = IntArray(0)
+        val out = mutableListOf<ManifestIconAttributeStatus>()
+
+        buf.position(rootHeaderSize)
+        while (buf.position() + 8 <= rootSize) {
+            val chunkStart = buf.position()
+            val chunkType = buf.short.toInt() and 0xFFFF
+            val headerSize = buf.short.toInt() and 0xFFFF
+            val chunkSize = buf.int
+            if (chunkSize < 8 || chunkStart + chunkSize > rootSize) break
+            when (chunkType) {
+                RES_STRING_POOL_TYPE -> strings = AxmlParser.parseStringPool(manifestBytes, chunkStart)
+                CHUNK_XML_RESOURCE_MAP -> {
+                    val count = (chunkSize - headerSize) / 4
+                    if (count > 0) {
+                        resourceMap = IntArray(count)
+                        buf.position(chunkStart + headerSize)
+                        for (i in 0 until count) {
+                            if (buf.position() + 4 <= chunkStart + chunkSize) {
+                                resourceMap[i] = buf.int
+                            }
+                        }
+                    }
+                }
+                CHUNK_XML_START_TAG -> {
+                    buf.position(chunkStart + headerSize)
+                    buf.int // nsIdx
+                    val nameIdx = buf.int
+                    buf.short // attributeStart
+                    val attrSize = (buf.short.toInt() and 0xFFFF).coerceAtLeast(20)
+                    val attrCount = buf.short.toInt() and 0xFFFF
+                    buf.short; buf.short; buf.short
+                    val tagName = strings.getOrNull(nameIdx).orEmpty()
+                    if (tagName == "application" || tagName == "activity" || tagName == "activity-alias") {
+                        val attrsStart = buf.position()
+                        for (i in 0 until attrCount) {
+                            val attrPos = attrsStart + i * attrSize
+                            if (attrPos + 20 > chunkStart + chunkSize) break
+                            buf.position(attrPos)
+                            buf.int // aNsIdx
+                            val aNameIdx = buf.int
+                            buf.int // rawStrIdx
+                            buf.short // valSize
+                            buf.get() // res0
+                            val valType = buf.get().toInt() and 0xFF
+                            val valData = buf.int
+                            val attrResId = if (aNameIdx in resourceMap.indices) resourceMap[aNameIdx] else 0
+                            val attrName = strings.getOrNull(aNameIdx).orEmpty()
+                            val isIconAttr = attrResId == ATTR_ID_ICON || attrResId == ATTR_ID_ROUND_ICON ||
+                                attrName == "icon" || attrName == "roundIcon"
+                            if (isIconAttr) {
+                                out += ManifestIconAttributeStatus(tagName, attrName, attrResId, valType, valData)
+                            }
+                        }
+                    }
+                }
+            }
+            buf.position(chunkStart + chunkSize)
+        }
+        return out
+    }
+
+    private data class NodpiEntrySpec(
+        val typeId: Int,
+        val entryCount: Int,
+        val entryIndex: Int,
+        val keyIdx: Int,
+        val poolIdx: Int
+    )
 
     private data class ComponentFrame(
         val tagName: String,
@@ -440,29 +535,46 @@ object ArscIconAndLabelPatcher {
             }
         }
         val fallbackIconPoolIdx = densityPoolIndices["xxxhdpi"]
+            ?: densityPoolIndices["nodpi"]
             ?: densityPoolIndices.values.firstOrNull()
+        val nodpiIconPoolIdx = densityPoolIndices["nodpi"] ?: fallbackIconPoolIdx
+
+        // Track which icon resource IDs already have at least one non-anydpi (concrete/nodpi/default) config
+        val iconIdsWithConcreteDensity = mutableSetOf<Int>()
+        if (wantsIcons) {
+            for (iconId in expandedIconIds) {
+                if (rawMap[iconId].orEmpty().any { it.density != DENSITY_ANY }) {
+                    iconIdsWithConcreteDensity += iconId
+                }
+            }
+        }
 
         val trimmedLabel = newAppName?.trim()?.takeIf { it.isNotEmpty() }
         val wantsLabel = expandedLabelIds.isNotEmpty() && trimmedLabel != null
         val labelPoolIdx = if (wantsLabel) internNewString(trimmedLabel!!) else null
 
         // Step 1: Grow global StringPool cleanly if any new strings were added
-        val working = if (stringsToAppend.isNotEmpty()) {
+        val baseWorking = if (stringsToAppend.isNotEmpty()) {
             appendStringsToGlobalPool(arscBytes, poolInfo, stringsToAppend.keys.toList())
         } else {
             arscBytes.copyOf()
         }
 
-        // Step 2: Patch every matching Res_value entry in-place across all packages & type configs
+        // Step 2: Patch every matching Res_value entry in-place across all packages & type configs.
+        // Never leave a raster PNG inside a DENSITY_ANY (0xFFFE) ResTable_type chunk because Android's
+        // PackageInstaller / ResourcesImpl can scale 0xFFFE bitmaps incorrectly or fall back to a generic icon.
         var iconSlotsPatched = 0
         var labelSlotsPatched = 0
         val patchedIconIds = linkedSetOf<Int>()
         val patchedLabelIds = linkedSetOf<Int>()
         val complexIconIds = linkedSetOf<Int>()
 
-        val buf = ByteBuffer.wrap(working).order(ByteOrder.LITTLE_ENDIAN)
+        val sparseDropByChunkStart = linkedMapOf<Int, MutableSet<Int>>()
+        val newNodpiByPkgStart = linkedMapOf<Int, MutableList<NodpiEntrySpec>>()
+
+        val buf = ByteBuffer.wrap(baseWorking).order(ByteOrder.LITTLE_ENDIAN)
         val tableHeaderSize = buf.getShort(2).toInt() and 0xFFFF
-        val totalSize = minOf(buf.getInt(4), working.size)
+        val totalSize = minOf(buf.getInt(4), baseWorking.size)
 
         var pos = tableHeaderSize
         while (pos + 8 <= totalSize) {
@@ -472,8 +584,10 @@ object ArscIconAndLabelPatcher {
             if (chunkSize < 8 || pos + chunkSize > totalSize) break
 
             if (chunkType == RES_TABLE_PACKAGE_TYPE) {
+                val pkgStart = pos
                 val pkgEnd = pos + chunkSize
                 val pkgId = buf.getInt(pos + 8)
+                val typeSpecEntryCounts = mutableMapOf<Int, Int>()
                 var childPos = pos + chunkHeaderSize
                 while (childPos + 8 <= pkgEnd) {
                     val childType = buf.getShort(childPos).toInt() and 0xFFFF
@@ -481,7 +595,11 @@ object ArscIconAndLabelPatcher {
                     val childSize = buf.getInt(childPos + 4)
                     if (childSize < 8 || childPos + childSize > pkgEnd) break
 
-                    if (childType == RES_TABLE_TYPE_TYPE) {
+                    if (childType == RES_TABLE_TYPE_SPEC_TYPE && childSize >= 16) {
+                        val specTypeId = buf.get(childPos + 8).toInt() and 0xFF
+                        val specCount = buf.getInt(childPos + 12)
+                        if (specCount > 0) typeSpecEntryCounts[specTypeId] = specCount
+                    } else if (childType == RES_TABLE_TYPE_TYPE) {
                         val typeId = buf.get(childPos + 8).toInt() and 0xFF
                         val typeFlags = buf.get(childPos + 9).toInt() and 0xFF
                         val entryCount = buf.getInt(childPos + 12)
@@ -496,18 +614,75 @@ object ArscIconAndLabelPatcher {
                         val chunkEnd = childPos + childSize
                         val isSparse = (typeFlags and TYPE_FLAG_SPARSE) != 0
                         val isOffset16 = (typeFlags and TYPE_FLAG_OFFSET16) != 0
+                        val isAnyDpiChunk = wantsIcons && density == DENSITY_ANY && configSize >= 16 && childPos + 36 <= chunkEnd
 
+                        // Pre-scan anydpi chunks to distinguish pure-icon chunks from mixed chunks
+                        var pureIconAnyDpiChunk = false
+                        var hasAnyDpiOnlyIcon = false
+                        if (isAnyDpiChunk) {
+                            var presentCount = 0
+                            var targetCount = 0
+                            for (slot in 0 until entryCount) {
+                                val entryIndex: Int
+                                val entryOffset: Int
+                                when {
+                                    isSparse -> {
+                                        val oPos = offsetsStart + slot * 4
+                                        if (oPos + 4 > chunkEnd) break
+                                        entryIndex = buf.getShort(oPos).toInt() and 0xFFFF
+                                        val off16 = buf.getShort(oPos + 2).toInt() and 0xFFFF
+                                        if (off16 == 0xFFFF) continue
+                                        entryOffset = off16 * 4
+                                    }
+                                    isOffset16 -> {
+                                        val oPos = offsetsStart + slot * 2
+                                        if (oPos + 2 > chunkEnd) break
+                                        entryIndex = slot
+                                        val off16 = buf.getShort(oPos).toInt() and 0xFFFF
+                                        if (off16 == 0xFFFF) continue
+                                        entryOffset = off16 * 4
+                                    }
+                                    else -> {
+                                        val oPos = offsetsStart + slot * 4
+                                        if (oPos + 4 > chunkEnd) break
+                                        entryIndex = slot
+                                        entryOffset = buf.getInt(oPos)
+                                        if (entryOffset == -1) continue
+                                    }
+                                }
+                                presentCount++
+                                val resId = (pkgId shl 24) or (typeId shl 16) or entryIndex
+                                if (resId in expandedIconIds) {
+                                    targetCount++
+                                    if (resId !in iconIdsWithConcreteDensity) {
+                                        hasAnyDpiOnlyIcon = true
+                                    }
+                                }
+                            }
+                            pureIconAnyDpiChunk = presentCount > 0 && presentCount == targetCount
+                            if (pureIconAnyDpiChunk && hasAnyDpiOnlyIcon) {
+                                // Safely retag this pure-icon anydpi chunk to nodpi (0xFFFF) so Android loads the PNG at native resolution
+                                buf.putShort(childPos + 34, DENSITY_NODPI.toShort())
+                            }
+                        }
+
+                        val retaggedToNodpi = isAnyDpiChunk && pureIconAnyDpiChunk && hasAnyDpiOnlyIcon
                         val targetIconIdx = if (wantsIcons) {
-                            val bucket = densityToBucket(density)
-                            densityPoolIndices[bucket] ?: fallbackIconPoolIdx
+                            if (retaggedToNodpi) {
+                                nodpiIconPoolIdx
+                            } else {
+                                val bucket = densityToBucket(density)
+                                densityPoolIndices[bucket] ?: fallbackIconPoolIdx
+                            }
                         } else null
 
                         for (slot in 0 until entryCount) {
+                            val oPos: Int
                             val entryIndex: Int
                             val entryOffset: Int
                             when {
                                 isSparse -> {
-                                    val oPos = offsetsStart + slot * 4
+                                    oPos = offsetsStart + slot * 4
                                     if (oPos + 4 > chunkEnd) break
                                     entryIndex = buf.getShort(oPos).toInt() and 0xFFFF
                                     val off16 = buf.getShort(oPos + 2).toInt() and 0xFFFF
@@ -515,7 +690,7 @@ object ArscIconAndLabelPatcher {
                                     entryOffset = off16 * 4
                                 }
                                 isOffset16 -> {
-                                    val oPos = offsetsStart + slot * 2
+                                    oPos = offsetsStart + slot * 2
                                     if (oPos + 2 > chunkEnd) break
                                     entryIndex = slot
                                     val off16 = buf.getShort(oPos).toInt() and 0xFFFF
@@ -523,7 +698,7 @@ object ArscIconAndLabelPatcher {
                                     entryOffset = off16 * 4
                                 }
                                 else -> {
-                                    val oPos = offsetsStart + slot * 4
+                                    oPos = offsetsStart + slot * 4
                                     if (oPos + 4 > chunkEnd) break
                                     entryIndex = slot
                                     entryOffset = buf.getInt(oPos)
@@ -546,6 +721,29 @@ object ArscIconAndLabelPatcher {
                             val isComplex = !isCompactEntry && (entryFlags and ENTRY_FLAG_COMPLEX) != 0
                             if (isComplex) {
                                 if (isIconTarget) complexIconIds += resId
+                                continue
+                            }
+
+                            if (isIconTarget && isAnyDpiChunk && !retaggedToNodpi) {
+                                // Remove raster icon from DENSITY_ANY (0xFFFE) chunk so AssetManager2 falls through to concrete densities
+                                if (resId !in iconIdsWithConcreteDensity && nodpiIconPoolIdx != null) {
+                                    val keyIdx = if (isCompactEntry) field0 else buf.getInt(entryPos + 4)
+                                    val specEntryCount = typeSpecEntryCounts[typeId] ?: maxOf(entryCount, entryIndex + 1)
+                                    newNodpiByPkgStart.getOrPut(pkgStart) { mutableListOf() } += NodpiEntrySpec(
+                                        typeId = typeId,
+                                        entryCount = specEntryCount,
+                                        entryIndex = entryIndex,
+                                        keyIdx = keyIdx,
+                                        poolIdx = nodpiIconPoolIdx
+                                    )
+                                    iconSlotsPatched++
+                                    patchedIconIds += resId
+                                }
+                                when {
+                                    isSparse -> sparseDropByChunkStart.getOrPut(childPos) { mutableSetOf() } += entryIndex
+                                    isOffset16 -> buf.putShort(oPos, 0xFFFF.toShort())
+                                    else -> buf.putInt(oPos, -1)
+                                }
                                 continue
                             }
 
@@ -577,6 +775,13 @@ object ArscIconAndLabelPatcher {
                 }
             }
             pos += chunkSize
+        }
+
+        // Step 2b: Apply sparse anydpi compactions and/or insert new nodpi (0xFFFF) chunks for mixed anydpi-only icons
+        val working = if (sparseDropByChunkStart.isNotEmpty() || newNodpiByPkgStart.isNotEmpty()) {
+            rebuildArscWithStructuralEdits(baseWorking, sparseDropByChunkStart, newNodpiByPkgStart)
+        } else {
+            baseWorking
         }
 
         require(verifyArscStructure(working)) {
@@ -611,7 +816,8 @@ object ArscIconAndLabelPatcher {
                     }
                     for (snap in snaps) {
                         val s = snap.stringValue
-                        if (snap.valueType != VALUE_TYPE_STRING || s == null || s !in expectedPaths) {
+                        val badAnyDpi = snap.density == DENSITY_ANY || (s != null && s.lowercase().contains("/mipmap-anydpi/"))
+                        if (snap.valueType != VALUE_TYPE_STRING || s == null || s !in expectedPaths || badAnyDpi) {
                             verifiedAllIconConfigs = false
                             unpatchedIconIds += iconId
                             if (s != null && s.lowercase().endsWith(".xml")) {
@@ -913,15 +1119,180 @@ object ArscIconAndLabelPatcher {
         return map
     }
 
+    private fun rebuildArscWithStructuralEdits(
+        bytes: ByteArray,
+        sparseDropByChunkStart: Map<Int, Set<Int>>,
+        newNodpiByPkgStart: Map<Int, List<NodpiEntrySpec>>
+    ): ByteArray {
+        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val tableHeaderSize = buf.getShort(2).toInt() and 0xFFFF
+        val totalSize = minOf(buf.getInt(4), bytes.size)
+
+        val out = ByteArrayOutputStream(bytes.size + 512)
+        out.write(bytes, 0, tableHeaderSize)
+
+        var pos = tableHeaderSize
+        while (pos + 8 <= totalSize) {
+            val chunkType = buf.getShort(pos).toInt() and 0xFFFF
+            val chunkHeaderSize = buf.getShort(pos + 2).toInt() and 0xFFFF
+            val chunkSize = buf.getInt(pos + 4)
+            if (chunkSize < 8 || pos + chunkSize > totalSize) {
+                out.write(bytes, pos, totalSize - pos)
+                break
+            }
+
+            if (chunkType == RES_TABLE_PACKAGE_TYPE) {
+                val pkgStart = pos
+                val pkgEnd = pos + chunkSize
+                val pkgOut = ByteArrayOutputStream(chunkSize + 256)
+                pkgOut.write(bytes, pkgStart, chunkHeaderSize)
+
+                var childPos = pkgStart + chunkHeaderSize
+                while (childPos + 8 <= pkgEnd) {
+                    val childSize = buf.getInt(childPos + 4)
+                    if (childSize < 8 || childPos + childSize > pkgEnd) {
+                        pkgOut.write(bytes, childPos, pkgEnd - childPos)
+                        break
+                    }
+                    val dropIndices = sparseDropByChunkStart[childPos]
+                    if (dropIndices != null && dropIndices.isNotEmpty()) {
+                        pkgOut.write(compactSparseTypeChunk(bytes, childPos, childSize, dropIndices))
+                    } else {
+                        pkgOut.write(bytes, childPos, childSize)
+                    }
+                    childPos += childSize
+                }
+
+                val nodpiSpecs = newNodpiByPkgStart[pkgStart].orEmpty()
+                if (nodpiSpecs.isNotEmpty()) {
+                    val grouped = nodpiSpecs.groupBy { it.typeId to it.entryCount }
+                    for ((key, specs) in grouped) {
+                        val (typeId, entryCount) = key
+                        pkgOut.write(buildNodpiTypeChunk(typeId, entryCount, specs))
+                    }
+                }
+
+                val pkgBytes = pkgOut.toByteArray()
+                ByteBuffer.wrap(pkgBytes).order(ByteOrder.LITTLE_ENDIAN).putInt(4, pkgBytes.size)
+                out.write(pkgBytes)
+            } else {
+                out.write(bytes, pos, chunkSize)
+            }
+            pos += chunkSize
+        }
+
+        val finalBytes = out.toByteArray()
+        ByteBuffer.wrap(finalBytes).order(ByteOrder.LITTLE_ENDIAN).putInt(4, finalBytes.size)
+        return finalBytes
+    }
+
+    private fun compactSparseTypeChunk(
+        bytes: ByteArray,
+        chunkStart: Int,
+        chunkSize: Int,
+        dropEntryIndices: Set<Int>
+    ): ByteArray {
+        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val headerSize = buf.getShort(chunkStart + 2).toInt() and 0xFFFF
+        val entryCount = buf.getInt(chunkStart + 12)
+        val entriesStart = buf.getInt(chunkStart + 16)
+        val offsetsStart = chunkStart + headerSize
+
+        val keptPairs = ByteArrayOutputStream(entryCount * 4)
+        var keptCount = 0
+        for (slot in 0 until entryCount) {
+            val oPos = offsetsStart + slot * 4
+            if (oPos + 4 > chunkStart + chunkSize) break
+            val entryIdx = buf.getShort(oPos).toInt() and 0xFFFF
+            if (entryIdx !in dropEntryIndices) {
+                keptPairs.write(bytes, oPos, 4)
+                keptCount++
+            }
+        }
+        val droppedCount = entryCount - keptCount
+        if (droppedCount <= 0) return bytes.copyOfRange(chunkStart, chunkStart + chunkSize)
+
+        val newEntriesStart = entriesStart - droppedCount * 4
+        val dataStart = chunkStart + entriesStart
+        val dataLen = (chunkStart + chunkSize) - dataStart
+        val newChunkSize = chunkSize - droppedCount * 4
+
+        val out = ByteArrayOutputStream(newChunkSize)
+        val headerBytes = bytes.copyOfRange(chunkStart, chunkStart + headerSize)
+        ByteBuffer.wrap(headerBytes).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(4, newChunkSize)
+            putInt(12, keptCount)
+            putInt(16, newEntriesStart)
+        }
+        out.write(headerBytes)
+        out.write(keptPairs.toByteArray())
+        val betweenStart = offsetsStart + entryCount * 4
+        if (dataStart > betweenStart) {
+            out.write(bytes, betweenStart, dataStart - betweenStart)
+        }
+        if (dataLen > 0) {
+            out.write(bytes, dataStart, dataLen)
+        }
+        return out.toByteArray()
+    }
+
+    private fun buildNodpiTypeChunk(
+        typeId: Int,
+        entryCount: Int,
+        specs: List<NodpiEntrySpec>
+    ): ByteArray {
+        val configSize = 64
+        val headerSize = 20 + configSize
+        val safeCount = maxOf(entryCount, (specs.maxOfOrNull { it.entryIndex } ?: -1) + 1)
+        val offsets = IntArray(safeCount) { -1 }
+        val dataOut = ByteArrayOutputStream(specs.size * 16)
+
+        specs.distinctBy { it.entryIndex }.sortedBy { it.entryIndex }.forEach { spec ->
+            offsets[spec.entryIndex] = dataOut.size()
+            val entry = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).apply {
+                putShort(8.toShort()) // ResTable_entry.size
+                putShort(0.toShort()) // ResTable_entry.flags (simple entry)
+                putInt(spec.keyIdx)   // key string index
+                putShort(8.toShort()) // Res_value.size
+                put(0.toByte())       // res0
+                put(VALUE_TYPE_STRING.toByte())
+                putInt(spec.poolIdx)
+            }.array()
+            dataOut.write(entry)
+        }
+
+        val offsetsBuf = ByteBuffer.allocate(safeCount * 4).order(ByteOrder.LITTLE_ENDIAN)
+        offsets.forEach { offsetsBuf.putInt(it) }
+        val entriesData = dataOut.toByteArray()
+        val entriesStart = headerSize + safeCount * 4
+        val chunkSize = entriesStart + entriesData.size
+
+        return ByteBuffer.allocate(chunkSize).order(ByteOrder.LITTLE_ENDIAN).apply {
+            putShort(RES_TABLE_TYPE_TYPE.toShort())
+            putShort(headerSize.toShort())
+            putInt(chunkSize)
+            put(typeId.toByte())
+            put(0.toByte()) // flags = 0 (universal 32-bit offset table)
+            putShort(0.toShort()) // reserved
+            putInt(safeCount)
+            putInt(entriesStart)
+            putInt(configSize)
+            // ResTable_config.density sits at byte offset 34 within the chunk (config offset 14)
+            putShort(34, DENSITY_NODPI.toShort())
+            position(headerSize)
+            put(offsetsBuf.array())
+            put(entriesData)
+        }.array()
+    }
+
     private fun densityToBucket(density: Int): String = when (density) {
         DENSITY_LDPI, DENSITY_MDPI -> "mdpi"
         DENSITY_HDPI -> "hdpi"
         DENSITY_XHDPI -> "xhdpi"
         DENSITY_XXHDPI -> "xxhdpi"
         DENSITY_XXXHDPI -> "xxxhdpi"
-        0xFFFE -> "anydpi"
-        0xFFFF -> "nodpi"
-        else -> "xxxhdpi" // default config (0), etc.
+        DENSITY_NODPI -> "nodpi"
+        else -> "xxxhdpi" // default config (0), etc. — never route raster PNGs to mipmap-anydpi
     }
 
     private fun densitySortScore(density: Int): Int = when (density) {
@@ -931,8 +1302,8 @@ object ArscIconAndLabelPatcher {
         DENSITY_HDPI -> 240
         DENSITY_MDPI -> 160
         DENSITY_LDPI -> 120
-        0xFFFE -> 600 // anydpi
-        0xFFFF -> 500 // nodpi
+        DENSITY_NODPI -> 500 // nodpi
+        DENSITY_ANY -> 10 // deprioritize anydpi behind concrete raster densities
         0 -> 300 // default
         else -> density
     }

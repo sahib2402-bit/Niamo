@@ -107,8 +107,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
 
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.niamo.nmanager.builder.NBuilderOrientation
+import com.niamo.nmanager.filesystem.NManagerStorage
+
 private val NBUILDER_TABS = listOf("Details", "HTML", "Assets", "Icon", "Splash", "Preview", "Build")
 private val SPLASH_COLOR_SWATCHES = listOf("#FFFFFF", "#F5F3FF", "#6D28D9", "#1E1B4B", "#0F172A", "#059669")
+private val BAR_COLOR_SWATCHES = listOf("#6D28D9", "#4C1D95", "#FFFFFF", "#F5F3FF", "#0F172A", "#059669")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -117,6 +124,7 @@ fun NBuilderProjectScreen(
     templateApkFile: File?,
     onPickTemplateApk: () -> Unit,
     onProjectUpdated: (NBuilderProject) -> Unit,
+    onOpenApkLocation: ((String) -> Unit)? = null,
     onBack: () -> Unit,
     onMessage: (String) -> Unit
 ) {
@@ -142,26 +150,52 @@ fun NBuilderProjectScreen(
     var verCode by remember(project.id) { mutableStateOf(project.versionCode.toString()) }
     var entryHtml by remember(project.id) { mutableStateOf(project.entryHtml) }
     var requireInternet by remember(project.id) { mutableStateOf(project.requireInternet) }
+    var minSdkText by remember(project.id) { mutableStateOf(project.minSdk.toString()) }
+    var targetSdkText by remember(project.id) { mutableStateOf(project.targetSdk.toString()) }
+    var statusBarHex by remember(project.id) { mutableStateOf(project.statusBarColorHex) }
+    var navBarHex by remember(project.id) { mutableStateOf(project.navigationBarColorHex) }
+    var orientation by remember(project.id) { mutableStateOf(project.orientation) }
+    var fullscreen by remember(project.id) { mutableStateOf(project.fullscreen) }
+    var enableFilePicker by remember(project.id) { mutableStateOf(project.enableFilePicker) }
+    var enableZoom by remember(project.id) { mutableStateOf(project.enableZoom) }
 
     // Build state
     var buildJob by remember { mutableStateOf<Job?>(null) }
     var buildProgress by remember { mutableStateOf<NBuilderBuildProgress?>(null) }
     var previewReloadKey by remember { mutableIntStateOf(0) }
 
-    fun saveMetadata() {
+    fun currentEditedProject(): NBuilderProject {
         val code = verCode.trim().toIntOrNull()?.coerceAtLeast(1) ?: 1
-        NBuilderEngine.validatePackageName(pkgName)?.let { err ->
-            onMessage(err)
-            return
-        }
-        val updated = project.copy(
+        val minSdkVal = (minSdkText.trim().toIntOrNull() ?: project.minSdk).coerceIn(24, 35)
+        val targetSdkVal = (targetSdkText.trim().toIntOrNull() ?: project.targetSdk).coerceIn(minSdkVal, 36)
+        return project.copy(
             appName = appName.trim().ifBlank { project.appName },
             packageName = pkgName.trim(),
             versionName = verName.trim().ifBlank { "1.0.0" },
             versionCode = code,
             entryHtml = entryHtml.trim().trimStart('/').ifBlank { "index.html" },
-            requireInternet = requireInternet
+            requireInternet = requireInternet,
+            minSdk = minSdkVal,
+            targetSdk = targetSdkVal,
+            statusBarColorHex = statusBarHex.trim().ifBlank { "#6D28D9" },
+            navigationBarColorHex = navBarHex.trim().ifBlank { "#FFFFFF" },
+            orientation = orientation,
+            fullscreen = fullscreen,
+            enableFilePicker = enableFilePicker,
+            enableZoom = enableZoom
         )
+    }
+
+    fun saveMetadata() {
+        val updated = currentEditedProject()
+        NBuilderEngine.validatePackageName(updated.packageName)?.let { err ->
+            onMessage(err)
+            return
+        }
+        NBuilderEngine.validateProject(updated)?.let { err ->
+            onMessage(err)
+            return
+        }
         scope.launch {
             NBuilderEngine.saveProject(updated).onSuccess {
                 project = updated
@@ -295,20 +329,133 @@ fun NBuilderProjectScreen(
                         OutlinedTextField(value = entryHtml, onValueChange = { entryHtml = it }, label = { Text("Entry HTML File") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = minSdkText,
+                                onValueChange = { minSdkText = it.filter(Char::isDigit).take(2) },
+                                label = { Text("Min SDK (24–35)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("nbuilder_min_sdk_input")
+                            )
+                            OutlinedTextField(
+                                value = targetSdkText,
+                                onValueChange = { targetSdkText = it.filter(Char::isDigit).take(2) },
+                                label = { Text("Target SDK (24–36)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f).testTag("nbuilder_target_sdk_input")
+                            )
+                        }
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Screen Orientation", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                NBuilderOrientation.entries.forEach { ord ->
+                                    FilterChip(
+                                        selected = orientation == ord,
+                                        onClick = { orientation = ord },
+                                        label = { Text(ord.label) },
+                                        modifier = Modifier.testTag("nbuilder_orient_${ord.name.lowercase()}")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Status Bar Color", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                BAR_COLOR_SWATCHES.forEach { hex ->
+                                    val c = Color(android.graphics.Color.parseColor(hex))
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(c)
+                                            .border(
+                                                width = if (statusBarHex.equals(hex, true)) 3.dp else 1.dp,
+                                                color = if (statusBarHex.equals(hex, true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                shape = CircleShape
+                                            )
+                                            .clickable { statusBarHex = hex }
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = statusBarHex,
+                                onValueChange = { statusBarHex = it.take(7) },
+                                label = { Text("Status Bar Hex") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("nbuilder_status_color_input")
+                            )
+                        }
+                    }
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Navigation Bar Color", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                BAR_COLOR_SWATCHES.forEach { hex ->
+                                    val c = Color(android.graphics.Color.parseColor(hex))
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(c)
+                                            .border(
+                                                width = if (navBarHex.equals(hex, true)) 3.dp else 1.dp,
+                                                color = if (navBarHex.equals(hex, true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                                shape = CircleShape
+                                            )
+                                            .clickable { navBarHex = hex }
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = navBarHex,
+                                onValueChange = { navBarHex = it.take(7) },
+                                label = { Text("Navigation Bar Hex") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("nbuilder_nav_color_input")
+                            )
+                        }
+                    }
+                    item {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             shape = RoundedCornerShape(14.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("Require INTERNET Permission", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                    Text("Keep OFF for offline-only WebView apps (least privilege).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Require INTERNET Permission", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text("Keep OFF for offline-only WebView apps (least privilege).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(checked = requireInternet, onCheckedChange = { requireInternet = it })
                                 }
-                                Switch(checked = requireInternet, onCheckedChange = { requireInternet = it })
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Fullscreen Mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text("Hides status & navigation bars in the built app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(checked = fullscreen, onCheckedChange = { fullscreen = it })
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("HTML File Picker Support", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text("Enables <input type=\"file\"> chooser inside WebView.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(checked = enableFilePicker, onCheckedChange = { enableFilePicker = it })
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Pinch-to-Zoom", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text("Allows users to zoom WebView content.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Switch(checked = enableZoom, onCheckedChange = { enableZoom = it })
+                                }
                             }
                         }
                     }
@@ -318,7 +465,7 @@ fun NBuilderProjectScreen(
                                 FilterChip(
                                     selected = project.buildType == bt,
                                     onClick = {
-                                        val updated = project.copy(buildType = bt)
+                                        val updated = currentEditedProject().copy(buildType = bt)
                                         project = updated
                                         scope.launch { NBuilderEngine.saveProject(updated) }
                                     },
@@ -497,6 +644,7 @@ fun NBuilderProjectScreen(
                                         val c = Color(android.graphics.Color.parseColor(hex))
                                         Box(
                                             modifier = Modifier
+                                                .minimumInteractiveComponentSize()
                                                 .size(40.dp)
                                                 .clip(CircleShape)
                                                 .background(c)
@@ -568,51 +716,130 @@ fun NBuilderProjectScreen(
                 // 6: BUILD APK
                 6 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxSize()) {
                     item {
+                        val isRunning = buildProgress != null && buildProgress?.isFinished == false
+                        val draft = currentEditedProject()
+                        val apkOutputDisplay = remember { NManagerStorage.displayPath(context, NManagerStorage.Subfolder.APK) }
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Build Mode", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Real HTML to APK Compiler", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(
-                                    if (templateApkFile != null) "Template APK Mode: Repackages '${templateApkFile.name}' with your HTML/CSS/JS, icons & metadata, Zip-aligns, signs (V1/V2/V3) & verifies."
-                                    else "Source Export Mode: Exports a complete native Android Studio + GitHub Actions Gradle project ZIP (no fake APKs).",
+                                    "Compiles your HTML/CSS/JS project directly into a real signed Android APK (binary AndroidManifest.xml, UTF-8 resources.arsc, multi-density icons, Dalvik WebView classes.dex, Zip-aligned & V1/V2/V3 signed).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(onClick = onPickTemplateApk) {
-                                        Text(if (templateApkFile != null) "Change Template APK" else "Use Template APK")
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "Output: $apkOutputDisplay/",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            "API ${draft.minSdk}–${draft.targetSdk} • ${draft.orientation.label} • ${if (draft.requireInternet) "Internet ON" else "Offline"} • ${if (draft.splash.enabled) "Splash ON" else "No Splash"}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    val isRunning = buildProgress != null && buildProgress?.isFinished == false
                                     Button(
                                         onClick = {
+                                            val ready = currentEditedProject()
+                                            NBuilderEngine.validateProject(ready)?.let { err ->
+                                                onMessage(err)
+                                                return@Button
+                                            }
+                                            project = ready
                                             buildJob = scope.launch {
-                                                NBuilderEngine.buildProject(
+                                                NBuilderEngine.saveProject(ready)
+                                                onProjectUpdated(ready)
+                                                NBuilderEngine.buildRealApk(
                                                     context = context,
-                                                    project = project,
-                                                    signingConfig = NBuilderSigningConfig(templateApkFile = templateApkFile)
+                                                    project = ready,
+                                                    signingConfig = NBuilderSigningConfig()
                                                 ).collect { prog ->
                                                     buildProgress = prog
                                                 }
                                             }
                                         },
                                         enabled = !isRunning,
-                                        modifier = Modifier.weight(1f).testTag("nbuilder_build_btn")
+                                        modifier = Modifier.weight(1f).testTag("nbuilder_build_apk_btn")
                                     ) {
                                         Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(if (templateApkFile != null) "Build Signed APK" else "Build Project ZIP")
+                                        Text("Build APK")
                                     }
                                     if (isRunning) {
                                         OutlinedButton(onClick = { buildJob?.cancel() }) {
                                             Icon(Icons.Filled.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text("Cancel")
+                                        }
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val ready = currentEditedProject()
+                                            project = ready
+                                            buildJob = scope.launch {
+                                                NBuilderEngine.saveProject(ready)
+                                                onProjectUpdated(ready)
+                                                NBuilderEngine.buildProject(
+                                                    context = context,
+                                                    project = ready,
+                                                    signingConfig = NBuilderSigningConfig(templateApkFile = null)
+                                                ).collect { prog ->
+                                                    buildProgress = prog
+                                                }
+                                            }
+                                        },
+                                        enabled = !isRunning,
+                                        modifier = Modifier.testTag("nbuilder_export_zip_btn")
+                                    ) {
+                                        Icon(Icons.Filled.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Export Project ZIP")
+                                    }
+                                    OutlinedButton(
+                                        onClick = onPickTemplateApk,
+                                        enabled = !isRunning,
+                                        modifier = Modifier.testTag("nbuilder_template_apk_btn")
+                                    ) {
+                                        Text(if (templateApkFile != null) "Template: ${templateApkFile.name}" else "Use Template APK")
+                                    }
+                                    if (templateApkFile != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val ready = currentEditedProject()
+                                                project = ready
+                                                buildJob = scope.launch {
+                                                    NBuilderEngine.saveProject(ready)
+                                                    NBuilderEngine.buildProject(
+                                                        context = context,
+                                                        project = ready,
+                                                        signingConfig = NBuilderSigningConfig(templateApkFile = templateApkFile)
+                                                    ).collect { prog ->
+                                                        buildProgress = prog
+                                                    }
+                                                }
+                                            },
+                                            enabled = !isRunning
+                                        ) {
+                                            Text("Build from Template")
                                         }
                                     }
                                 }
@@ -628,14 +855,18 @@ fun NBuilderProjectScreen(
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Stage ${prog.stageNumber}/${prog.totalStages}: ${prog.stageTitle}", fontWeight = FontWeight.Bold)
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "Step ${prog.stageNumber}/${prog.totalStages}: ${prog.stageTitle}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                     LinearProgressIndicator(
                                         progress = { (prog.stageNumber.toFloat() / prog.totalStages).coerceIn(0f, 1f) },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     prog.logs.forEach { log ->
-                                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Icon(
                                                 when {
                                                     log.isError -> Icons.Filled.Error
@@ -650,27 +881,86 @@ fun NBuilderProjectScreen(
                                                 },
                                                 modifier = Modifier.size(16.dp).padding(top = 2.dp)
                                             )
-                                            Text("${log.stageNumber}. ${log.title}: ${log.detail}", style = MaterialTheme.typography.bodySmall)
+                                            Text(
+                                                "${log.stageNumber}. ${log.title}: ${log.detail}",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
                                         }
                                     }
 
                                     prog.result?.let { res ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                            OutlinedButton(onClick = { shareOutput(res.outputFile) }) {
-                                                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text("Share")
-                                            }
-                                            if (res.outputKind == NBuilderOutputKind.SIGNED_APK && res.verified) {
-                                                Button(onClick = {
-                                                    ApkValidationAndDiagnosticsEngine.installViaPackageInstaller(context, res.outputFile) { installRes ->
-                                                        onMessage("${installRes.androidErrorCode}: ${installRes.message}")
-                                                    }
-                                                }) {
+                                        Text(
+                                            res.outputFile.absolutePath,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.padding(top = 6.dp)
+                                        ) {
+                                            if (res.outputKind == NBuilderOutputKind.SIGNED_APK) {
+                                                Button(
+                                                    onClick = {
+                                                        ApkValidationAndDiagnosticsEngine.installViaPackageInstaller(context, res.outputFile) { installRes ->
+                                                            onMessage("${installRes.androidErrorCode}: ${installRes.message}")
+                                                        }
+                                                    },
+                                                    modifier = Modifier.testTag("nbuilder_install_apk_btn")
+                                                ) {
                                                     Icon(Icons.Filled.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
                                                     Spacer(Modifier.width(6.dp))
                                                     Text("Install APK")
                                                 }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        val folderPath = res.outputFile.parentFile?.absolutePath
+                                                            ?: NManagerStorage.apkDir(context).absolutePath
+                                                        if (onOpenApkLocation != null) {
+                                                            onOpenApkLocation(folderPath)
+                                                        } else {
+                                                            onMessage("Saved in: $folderPath")
+                                                        }
+                                                    },
+                                                    modifier = Modifier.testTag("nbuilder_open_location_btn")
+                                                ) {
+                                                    Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Open APK Location")
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = { shareOutput(res.outputFile) },
+                                                modifier = Modifier.testTag("nbuilder_share_btn")
+                                            ) {
+                                                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(if (res.outputKind == NBuilderOutputKind.SIGNED_APK) "Share APK" else "Share ZIP")
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val ready = currentEditedProject()
+                                                    project = ready
+                                                    buildProgress = null
+                                                    buildJob = scope.launch {
+                                                        NBuilderEngine.saveProject(ready)
+                                                        if (res.outputKind == NBuilderOutputKind.SIGNED_APK && templateApkFile == null) {
+                                                            NBuilderEngine.buildRealApk(context, ready).collect { buildProgress = it }
+                                                        } else {
+                                                            NBuilderEngine.buildProject(
+                                                                context,
+                                                                ready,
+                                                                NBuilderSigningConfig(templateApkFile = if (res.outputKind == NBuilderOutputKind.SIGNED_APK) templateApkFile else null)
+                                                            ).collect { buildProgress = it }
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag("nbuilder_build_again_btn")
+                                            ) {
+                                                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Build Again")
                                             }
                                         }
                                     }

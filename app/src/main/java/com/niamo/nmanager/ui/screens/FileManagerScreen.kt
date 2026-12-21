@@ -614,6 +614,7 @@ private fun MtFilePaneColumn(
     var searchInput by remember(paneState.side) { mutableStateOf(paneState.searchQuery) }
     var contextEntry by remember { mutableStateOf<FileEntry?>(null) }
     var openWithEntry by remember { mutableStateOf<FileEntry?>(null) }
+    var cloneTargetApk by remember { mutableStateOf<File?>(null) }
 
     val displayedEntries = paneState.searchResults ?: paneState.entries
     val selectedEntries = remember(displayedEntries, paneState.selectedIds) {
@@ -939,7 +940,7 @@ private fun MtFilePaneColumn(
                 add("DEX Editor plus" to { viewModel.openViewer(ActiveViewer.DexAnalyzer(entryFile)) })
                 add("Manifest Editor" to { viewModel.openViewer(ActiveViewer.ManifestEditor(entryFile)) })
                 add("ARSC / Resources Inspector" to { viewModel.openViewer(ActiveViewer.ApkInspector(entryFile, initialTab = 2)) })
-                add("Clone APK" to { viewModel.openViewer(ActiveViewer.CloneApkTool(entryFile)) })
+                add("Clone APK" to { cloneTargetApk = entryFile })
                 add("Optimize APK" to { viewModel.openViewer(ActiveViewer.OptimizeApkTool(entryFile)) })
                 add("APK Action Workspace" to { viewModel.openViewer(ActiveViewer.ApkActionWorkspace(entryFile)) })
             }
@@ -962,6 +963,15 @@ private fun MtFilePaneColumn(
             title = entry.name,
             options = options,
             onDismiss = { openWithEntry = null }
+        )
+    }
+
+    cloneTargetApk?.let { target ->
+        com.niamo.nmanager.ui.components.MtNativeCloneApkDialog(
+            initialApkFile = target,
+            viewModel = viewModel,
+            onDismiss = { cloneTargetApk = null },
+            onOpenAdvanced = { viewModel.openViewer(ActiveViewer.CloneApkTool(target)) }
         )
     }
 }

@@ -96,6 +96,18 @@ object NBuilderEngine {
         if (project.splash.enabled && !HEX_COLOR_REGEX.matches(project.splash.backgroundColorHex.trim())) {
             return "Splash background color must be a 6-digit hex color like #FFFFFF."
         }
+        if (!HEX_COLOR_REGEX.matches(project.statusBarColorHex.trim())) {
+            return "Status bar color must be a 6-digit hex color like #6D28D9."
+        }
+        if (!HEX_COLOR_REGEX.matches(project.navigationBarColorHex.trim())) {
+            return "Navigation bar color must be a 6-digit hex color like #FFFFFF."
+        }
+        if (project.minSdk !in 21..35) {
+            return "Minimum SDK must be between API 21 and 35."
+        }
+        if (project.targetSdk < project.minSdk || project.targetSdk > 36) {
+            return "Target SDK must be between minSdk (${project.minSdk}) and API 36."
+        }
         return null
     }
 
@@ -508,7 +520,50 @@ object NBuilderEngine {
     }
 
     /**
-     * Real 11-stage cancellable build pipeline.
+     * Genuine 9-stage on-device HTML/CSS/JS-to-Android-APK compiler.
+     * Compiles binary AXML manifest, UTF-8 `resources.arsc`, multi-density launcher PNGs,
+     * Dalvik `classes.dex` (WebView engine via bundled `smali`), aligns, signs (V1/V2/V3),
+     * validates, and writes the final APK directly into `/storage/emulated/0/N Manager/APK/`.
+     */
+    fun buildRealApk(
+        context: Context,
+        project: NBuilderProject,
+        signingConfig: NBuilderSigningConfig = NBuilderSigningConfig()
+    ): Flow<NBuilderBuildProgress> = HtmlToApkCompiler.compile(
+        context = context,
+        project = project,
+        signingConfig = signingConfig,
+        onBuildCompleted = { proj, finalApk, verified, summary, sizeBytes ->
+            saveProject(
+                proj.copy(
+                    lastBuildOutputPath = finalApk.absolutePath,
+                    lastBuildOutputKind = NBuilderOutputKind.SIGNED_APK,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+            appendBuildHistory(
+                context,
+                NBuilderBuildRecord(
+                    id = UUID.randomUUID().toString().take(8),
+                    projectId = proj.id,
+                    appName = proj.appName,
+                    packageName = proj.packageName,
+                    versionName = proj.versionName,
+                    versionCode = proj.versionCode,
+                    buildType = proj.buildType,
+                    outputKind = NBuilderOutputKind.SIGNED_APK,
+                    outputPath = finalApk.absolutePath,
+                    outputSizeBytes = sizeBytes,
+                    success = true,
+                    verified = verified,
+                    message = summary
+                )
+            )
+        }
+    )
+
+    /**
+     * Real 11-stage cancellable build pipeline (ZIP project export / optional template APK repackage).
      */
     fun buildProject(
         context: Context,
@@ -697,7 +752,7 @@ object NBuilderEngine {
                             for ((bucket, png) in generatedIcons) {
                                 val iconPath = "res/mipmap-$bucket/$TEMPLATE_ICON_ENTRY_NAME"
                                 if (written.add(iconPath)) {
-                                    writer.writeEntry(iconPath, png, stored = false)
+                                    writer.writeEntry(iconPath, png, stored = true, alignment = 4)
                                 }
                             }
                             val configObj = JSONObject().apply {
@@ -1169,6 +1224,14 @@ object NBuilderEngine {
         put("updatedAtMs", p.updatedAtMs)
         put("lastBuildOutputPath", p.lastBuildOutputPath ?: "")
         put("lastBuildOutputKind", p.lastBuildOutputKind?.name ?: "")
+        put("minSdk", p.minSdk)
+        put("targetSdk", p.targetSdk)
+        put("statusBarColorHex", p.statusBarColorHex)
+        put("navigationBarColorHex", p.navigationBarColorHex)
+        put("orientation", p.orientation.name)
+        put("fullscreen", p.fullscreen)
+        put("enableFilePicker", p.enableFilePicker)
+        put("enableZoom", p.enableZoom)
     }
 
     private fun parseProjectJson(raw: String, projectDir: File): NBuilderProject {
@@ -1197,7 +1260,17 @@ object NBuilderEngine {
             lastBuildOutputPath = o.optString("lastBuildOutputPath").takeIf { it.isNotBlank() },
             lastBuildOutputKind = o.optString("lastBuildOutputKind").takeIf { it.isNotBlank() }?.let {
                 runCatching { NBuilderOutputKind.valueOf(it) }.getOrNull()
-            }
+            },
+            minSdk = o.optInt("minSdk", 24).coerceIn(24, 35),
+            targetSdk = o.optInt("targetSdk", 35).coerceIn(24, 36),
+            statusBarColorHex = o.optString("statusBarColorHex", "#6D28D9").takeIf { HEX_COLOR_REGEX.matches(it) } ?: "#6D28D9",
+            navigationBarColorHex = o.optString("navigationBarColorHex", "#FFFFFF").takeIf { HEX_COLOR_REGEX.matches(it) } ?: "#FFFFFF",
+            orientation = o.optString("orientation").let { rawOrd ->
+                runCatching { NBuilderOrientation.valueOf(rawOrd) }.getOrNull()
+            } ?: NBuilderOrientation.AUTO,
+            fullscreen = o.optBoolean("fullscreen", false),
+            enableFilePicker = o.optBoolean("enableFilePicker", true),
+            enableZoom = o.optBoolean("enableZoom", false)
         )
     }
 }
