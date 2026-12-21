@@ -28,6 +28,10 @@ VERIFY_OUT="$("${APKSIGNER}" verify --min-sdk-version "${MIN_SDK}" --verbose --p
   exit 1
 }
 echo "${VERIFY_OUT}" | grep -v "^WARNING: META-INF/" || true
+V1_STATUS="$(echo "${VERIFY_OUT}" | grep -q "Verified using v1 scheme (JAR signing): true" && echo "PASS" || echo "NO")"
+V2_STATUS="$(echo "${VERIFY_OUT}" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" && echo "PASS" || echo "NO")"
+V3_STATUS="$(echo "${VERIFY_OUT}" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" && echo "PASS" || echo "NO")"
+echo "[Mr TK CI] Schemes -> V1: ${V1_STATUS} | V2: ${V2_STATUS} | V3: ${V3_STATUS}"
 WARN_COUNT="$(echo "${VERIFY_OUT}" | grep -c "^WARNING: META-INF/" || true)"
 if [[ "${WARN_COUNT}" -gt 0 ]]; then
   echo "[Mr TK CI] (Suppressed ${WARN_COUNT} standard AndroidX/library META-INF packaging warning(s) from V1 check.)"

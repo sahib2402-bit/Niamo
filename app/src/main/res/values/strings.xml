@@ -15,4 +15,5 @@
     <string name="action_extract">Extract</string>
     <string name="action_compress">Compress</string>
     <string name="action_open_with">Open With</string>
+    <string name="n_sleep_notification_listener_label">N Sleep Notification Counter</string>
 </resources>

@@ -30,6 +30,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddToHomeScreen
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.FolderSpecial
@@ -38,7 +41,6 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.RestoreFromTrash
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
@@ -509,6 +511,24 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                 badge = "New",
                 vectorIcon = Icons.Filled.Speed,
                 onClick = { viewModel.openViewer(ActiveViewer.PerformanceDiagnostics) },
+            ),
+            ToolCardSpec(
+                id = "n_converter",
+                title = "N Converter",
+                subtitle = "Arbitrary-precision Decimal, Hex, Binary, Octal, 2's Complement, Bit Width & Smali hints",
+                category = ToolCategory.UTILITIES,
+                badge = "New",
+                vectorIcon = Icons.Filled.Calculate,
+                onClick = { viewModel.openViewer(ActiveViewer.NConverter) },
+            ),
+            ToolCardSpec(
+                id = "n_sleep",
+                title = "N Sleep",
+                subtitle = "Real UsageStats screen time, app timers, focus mode, bedtime reminders & CSV/JSON export",
+                category = ToolCategory.UTILITIES,
+                badge = "New",
+                vectorIcon = Icons.Filled.Bedtime,
+                onClick = { viewModel.openViewer(ActiveViewer.NSleep) },
             ),
         )
     }

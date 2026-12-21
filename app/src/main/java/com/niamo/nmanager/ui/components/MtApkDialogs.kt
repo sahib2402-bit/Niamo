@@ -119,11 +119,20 @@ fun MtApkMetadataDialog(
     var showFunctionMenu by remember { mutableStateOf(false) }
     var showExtractDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(apkFile.absolutePath, installedApp?.packageName) {
+    LaunchedEffect(apkFile.absolutePath, apkFile.lastModified(), apkFile.length(), installedApp?.packageName, isInstalledMode) {
         val rep = viewModel.apkEngine.inspectApk(apkFile).getOrNull()
         report = rep
-        appIconBitmap = rep?.appIcon ?: installedApp?.packageName?.let {
-            withContext(Dispatchers.IO) { InstalledAppsEngine.loadAppIconBitmap(context, it) }
+        appIconBitmap = if (isInstalledMode && installedApp != null) {
+            withContext(Dispatchers.IO) { InstalledAppsEngine.loadAppIconBitmap(context, installedApp.packageName) }
+                ?: rep?.appIcon
+        } else {
+            rep?.appIcon ?: withContext(Dispatchers.IO) {
+                com.niamo.nmanager.apk.ApkLauncherIconResolver.extractBestIconFromApk(
+                    context = context,
+                    apkFile = apkFile,
+                    preferDirectRaster = true
+                ).bitmap
+            }
         }
         val pkg = installedApp?.packageName ?: rep?.manifest?.packageName
         if (deviceInstalled == null && pkg != null && pkg != "unknown.package") {
@@ -138,9 +147,21 @@ fun MtApkMetadataDialog(
     }
 
     val manifest = report?.manifest
-    val resolvedPkg = deviceInstalled?.packageName ?: manifest?.packageName ?: "—"
-    val resolvedTitle = deviceInstalled?.appName ?: report?.appLabel ?: apkFile.nameWithoutExtension
-    val resolvedVersionName = deviceInstalled?.versionName ?: manifest?.versionName ?: "—"
+    val resolvedPkg = if (isInstalledMode) {
+        deviceInstalled?.packageName ?: manifest?.packageName ?: "—"
+    } else {
+        manifest?.packageName ?: deviceInstalled?.packageName ?: "—"
+    }
+    val resolvedTitle = if (isInstalledMode) {
+        deviceInstalled?.appName ?: report?.appLabel ?: apkFile.nameWithoutExtension
+    } else {
+        report?.appLabel ?: deviceInstalled?.appName ?: apkFile.nameWithoutExtension
+    }
+    val resolvedVersionName = if (isInstalledMode) {
+        deviceInstalled?.versionName ?: manifest?.versionName ?: "—"
+    } else {
+        manifest?.versionName ?: deviceInstalled?.versionName ?: "—"
+    }
     val resolvedVersionCode = (manifest?.versionCode ?: deviceInstalled?.versionCode)?.toString() ?: "—"
     val resolvedSize = FileManagerRepository.formatSize(apkFile.length())
     val sigSummary = report?.signature?.let { sig ->

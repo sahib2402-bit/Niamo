@@ -132,6 +132,7 @@ fun NApkEditorScreen(
     var isBuilding by remember { mutableStateOf(false) }
     var lastResult by remember { mutableStateOf<NApkEditResult?>(null) }
     var buildError by remember { mutableStateOf<String?>(null) }
+    var installedVerifyItem by remember { mutableStateOf<com.niamo.nmanager.apk.NApkVerificationItem?>(null) }
 
     fun loadApkFile(file: File) {
         isLoadingApk = true
@@ -139,6 +140,7 @@ fun NApkEditorScreen(
         lastResult = null
         buildError = null
         buildProgress = null
+        installedVerifyItem = null
         scope.launch {
             NApkEditorEngine.inspectApk(context, file)
                 .onSuccess { meta ->
@@ -234,6 +236,7 @@ fun NApkEditorScreen(
         isBuilding = true
         buildError = null
         lastResult = null
+        installedVerifyItem = null
         showPreviewDialog = false
         scope.launch {
             NApkEditorEngine.rebuildApk(context, meta, outFile, opts).collect { prog ->
@@ -597,6 +600,21 @@ fun NApkEditorScreen(
                                     Text("Output: ${res.outputApk.name}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(res.outputApk.absolutePath, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text("ARSC patched: ${res.arscIconIdsPatched} icon ID(s), ${res.arscLabelIdsPatched} label ID(s) • ${res.replacedIconEntries} PNG entries", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    res.iconSimilarityPercent?.let { sim ->
+                                        Text(
+                                            "Icon pixel match: ${String.format(java.util.Locale.US, "%.1f%%", sim)}${res.extractedIconSource?.let { " • from $it" }.orEmpty()}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    if (res.adaptiveXmlEntriesFound.isNotEmpty()) {
+                                        Text(
+                                            "Adaptive XML replaced: ${res.adaptiveXmlEntriesFound.size} file(s)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                             if (res.verificationChecks.isNotEmpty()) {
@@ -641,8 +659,48 @@ fun NApkEditorScreen(
                                     Text("• $w", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
+                            installedVerifyItem?.let { iv ->
+                                val ivColor = when (iv.status) {
+                                    VerificationStatus.PASS -> MaterialTheme.colorScheme.primary
+                                    VerificationStatus.WARN -> MaterialTheme.colorScheme.tertiary
+                                    VerificationStatus.FAIL -> MaterialTheme.colorScheme.error
+                                }
+                                Surface(color = ivColor.copy(alpha = 0.1f), shape = RoundedCornerShape(10.dp)) {
+                                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("${iv.field}: ${iv.actual}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = ivColor)
+                                        iv.detail?.let { d ->
+                                            Text(d, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = {
+                                Button(
+                                    onClick = { loadApkFile(res.outputApk) },
+                                    modifier = Modifier.testTag("n_apk_editor_inspect_exported")
+                                ) {
+                                    Icon(Icons.Default.Android, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Inspect Exported")
+                                }
+                                if (customIconFile != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val expected = customIconFile ?: return@OutlinedButton
+                                            scope.launch {
+                                                installedVerifyItem = withContext(Dispatchers.IO) {
+                                                    NApkEditorEngine.verifyInstalledAppIcon(context, res.newPackage, expected)
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("n_apk_editor_verify_installed_icon")
+                                    ) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Verify Installed Icon")
+                                    }
+                                }
+                                OutlinedButton(onClick = {
                                     viewModel.openViewer(ActiveViewer.ApkSignerTool(res.outputApk))
                                 }) {
                                     Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -769,7 +827,7 @@ private fun ApkIconPreview(bitmap: Bitmap?, contentDescription: String, modifier
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
         .background(MaterialTheme.colorScheme.surfaceVariant)
     if (bitmap != null) {
-        Image(bitmap = bitmap.asImageBitmap(), contentDescription = contentDescription, contentScale = ContentScale.Crop, modifier = framed)
+        Image(bitmap = bitmap.asImageBitmap(), contentDescription = contentDescription, contentScale = ContentScale.Fit, modifier = framed)
     } else {
         Box(framed, contentAlignment = Alignment.Center) {
             Icon(Icons.Default.Android, contentDescription = contentDescription, tint = MaterialTheme.colorScheme.primary)

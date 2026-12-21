@@ -33,7 +33,11 @@ data class ArscPatchResult(
     val labelSlotsPatched: Int,
     val originalIconPaths: Set<String>,
     val densityPathsUsed: Map<String, String>,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val unpatchedIconResIds: Set<Int> = emptySet(),
+    val complexIconResIds: Set<Int> = emptySet(),
+    val remainingXmlIconPaths: Set<String> = emptySet(),
+    val verifiedAllIconConfigs: Boolean = true
 )
 
 /**
@@ -454,6 +458,7 @@ object ArscIconAndLabelPatcher {
         var labelSlotsPatched = 0
         val patchedIconIds = linkedSetOf<Int>()
         val patchedLabelIds = linkedSetOf<Int>()
+        val complexIconIds = linkedSetOf<Int>()
 
         val buf = ByteBuffer.wrap(working).order(ByteOrder.LITTLE_ENDIAN)
         val tableHeaderSize = buf.getShort(2).toInt() and 0xFFFF
@@ -493,7 +498,8 @@ object ArscIconAndLabelPatcher {
                         val isOffset16 = (typeFlags and TYPE_FLAG_OFFSET16) != 0
 
                         val targetIconIdx = if (wantsIcons) {
-                            densityPoolIndices[densityToBucket(density)] ?: fallbackIconPoolIdx
+                            val bucket = densityToBucket(density)
+                            densityPoolIndices[bucket] ?: fallbackIconPoolIdx
                         } else null
 
                         for (slot in 0 until entryCount) {
@@ -535,10 +541,13 @@ object ArscIconAndLabelPatcher {
 
                             val field0 = buf.getShort(entryPos).toInt() and 0xFFFF
                             val entryFlags = buf.getShort(entryPos + 2).toInt() and 0xFFFF
-                            val isCompactEntry = (entryFlags and ENTRY_FLAG_COMPACT) != 0 ||
-                                (typeFlags and ENTRY_FLAG_COMPACT) != 0
+                            // FLAG_COMPACT (0x0008) belongs strictly on ResTable_entry.flags, never ResTable_type.flags
+                            val isCompactEntry = (entryFlags and ENTRY_FLAG_COMPACT) != 0
                             val isComplex = !isCompactEntry && (entryFlags and ENTRY_FLAG_COMPLEX) != 0
-                            if (isComplex) continue
+                            if (isComplex) {
+                                if (isIconTarget) complexIconIds += resId
+                                continue
+                            }
 
                             val newPoolIdx = if (isIconTarget) targetIconIdx!! else labelPoolIdx!!
                             if (isCompactEntry) {
@@ -570,15 +579,56 @@ object ArscIconAndLabelPatcher {
             pos += chunkSize
         }
 
-        if (wantsIcons && iconSlotsPatched == 0) {
-            warnings += "No matching icon entries were found inside resources.arsc for the manifest icon IDs."
+        require(verifyArscStructure(working)) {
+            "Internal check failed: patched resources.arsc structure is inconsistent."
+        }
+
+        // Step 3: Post-patch verification pass across ALL configs of every icon resource ID
+        val unpatchedIconIds = linkedSetOf<Int>()
+        val remainingXmlPaths = linkedSetOf<String>()
+        var verifiedAllIconConfigs = true
+        if (wantsIcons) {
+            if (iconSlotsPatched == 0) {
+                warnings += "No matching icon entries were found inside resources.arsc for the manifest icon IDs."
+                unpatchedIconIds += expandedIconIds
+                verifiedAllIconConfigs = false
+            }
+            if (complexIconIds.isNotEmpty()) {
+                warnings += "Skipped ${complexIconIds.size} complex/bag icon resource ID(s) that cannot be replaced as simple file entries."
+                verifiedAllIconConfigs = false
+            }
+            val expectedPaths = iconPathsByDensity.values.toSet()
+            val updatedPool = findGlobalStringPool(working)
+            if (updatedPool != null) {
+                val updatedStrings = AxmlParser.parseStringPool(working, updatedPool.chunkStart)
+                val postMap = scanAllTypeEntries(working, updatedStrings)
+                for (iconId in expandedIconIds) {
+                    val snaps = postMap[iconId].orEmpty()
+                    if (snaps.isEmpty()) {
+                        unpatchedIconIds += iconId
+                        verifiedAllIconConfigs = false
+                        continue
+                    }
+                    for (snap in snaps) {
+                        val s = snap.stringValue
+                        if (snap.valueType != VALUE_TYPE_STRING || s == null || s !in expectedPaths) {
+                            verifiedAllIconConfigs = false
+                            unpatchedIconIds += iconId
+                            if (s != null && s.lowercase().endsWith(".xml")) {
+                                remainingXmlPaths += s
+                            }
+                        }
+                    }
+                }
+                if (remainingXmlPaths.isNotEmpty()) {
+                    warnings += "Some icon configs still reference XML drawables after patching: ${remainingXmlPaths.take(3).joinToString()}"
+                }
+            } else {
+                verifiedAllIconConfigs = false
+            }
         }
         if (wantsLabel && labelSlotsPatched == 0) {
             warnings += "No matching label string entries were found inside resources.arsc."
-        }
-
-        require(verifyArscStructure(working)) {
-            "Internal check failed: patched resources.arsc structure is inconsistent."
         }
 
         ArscPatchResult(
@@ -589,7 +639,11 @@ object ArscIconAndLabelPatcher {
             labelSlotsPatched = labelSlotsPatched,
             originalIconPaths = originalIconPaths,
             densityPathsUsed = iconPathsByDensity,
-            warnings = warnings
+            warnings = warnings,
+            unpatchedIconResIds = unpatchedIconIds,
+            complexIconResIds = complexIconIds,
+            remainingXmlIconPaths = remainingXmlPaths,
+            verifiedAllIconConfigs = verifiedAllIconConfigs
         )
     }
 
@@ -833,8 +887,8 @@ object ArscIconAndLabelPatcher {
 
                             val field0 = buf.getShort(entryPos).toInt() and 0xFFFF
                             val entryFlags = buf.getShort(entryPos + 2).toInt() and 0xFFFF
-                            val isCompactEntry = (entryFlags and ENTRY_FLAG_COMPACT) != 0 ||
-                                (typeFlags and ENTRY_FLAG_COMPACT) != 0
+                            // FLAG_COMPACT (0x0008) belongs strictly on ResTable_entry.flags, never ResTable_type.flags
+                            val isCompactEntry = (entryFlags and ENTRY_FLAG_COMPACT) != 0
 
                             if (isCompactEntry) {
                                 val valueType = (entryFlags shr 8) and 0xFF
@@ -865,7 +919,9 @@ object ArscIconAndLabelPatcher {
         DENSITY_XHDPI -> "xhdpi"
         DENSITY_XXHDPI -> "xxhdpi"
         DENSITY_XXXHDPI -> "xxxhdpi"
-        else -> "xxxhdpi" // default, anydpi (0xFFFE), nodpi (0xFFFF), etc.
+        0xFFFE -> "anydpi"
+        0xFFFF -> "nodpi"
+        else -> "xxxhdpi" // default config (0), etc.
     }
 
     private fun densitySortScore(density: Int): Int = when (density) {

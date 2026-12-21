@@ -93,7 +93,7 @@ def inspect(root: Path) -> dict:
             continue
 
         compile_sdk = first_match(
-            r"compileSdk\s*(?:=\s*|\s+)([0-9]+)|release\(([0-9]+)\)",
+            r"compileSdk(?:Version)?\s*(?:=\s*|\s+)([0-9]+)|release\(([0-9]+)\)",
             text,
             "unknown",
         )
@@ -166,6 +166,7 @@ def main():
             fh.write(f"app_id={primary.get('applicationId', 'unknown')}\n")
             fh.write(f"version_name={primary.get('versionName', '0.0.0')}\n")
             fh.write(f"version_code={primary.get('versionCode', '0')}\n")
+            fh.write(f"min_sdk={primary.get('minSdk', '24')}\n")
             fh.write(f"compile_sdk={primary.get('compileSdk', '36')}\n")
 
     if not info["appModules"]:

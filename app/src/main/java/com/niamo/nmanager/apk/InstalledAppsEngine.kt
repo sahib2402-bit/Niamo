@@ -175,19 +175,8 @@ object InstalledAppsEngine {
     fun loadAppIconBitmap(context: Context, packageName: String): Bitmap? {
         return runCatching {
             val drawable = context.packageManager.getApplicationIcon(packageName)
-            drawableToBitmap(drawable)
+            ApkLauncherIconResolver.drawableToCrispBitmap(drawable)
         }.getOrNull()
-    }
-
-    private fun drawableToBitmap(drawable: Drawable): Bitmap {
-        if (drawable is BitmapDrawable && drawable.bitmap != null) return drawable.bitmap
-        val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 128
-        val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 128
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        drawable.setBounds(0, 0, canvas.width, canvas.height)
-        drawable.draw(canvas)
-        return bitmap
     }
 
     fun filterAndSort(

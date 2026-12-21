@@ -998,10 +998,10 @@ private fun MtFileRowItem(
 ) {
     val context = LocalContext.current
     val isApk = !entry.isDirectory && !isInsideApk && entry.extension.equals("apk", ignoreCase = true)
-    val apkIcon by produceState<Bitmap?>(initialValue = null, entry.path, isApk) {
+    val apkIcon by produceState<Bitmap?>(initialValue = null, entry.path, entry.lastModifiedMillis, entry.sizeBytes, isApk) {
         if (isApk && !entry.isSafDocument) {
             value = withContext(Dispatchers.IO) {
-                loadApkFileIcon(context.packageManager, entry.path)
+                loadApkFileIcon(context, entry.path)
             }
         }
     }
@@ -1074,35 +1074,19 @@ private fun formatCompactSize(bytes: Long): String {
     return String.format(Locale.US, "%.2fG", gb)
 }
 
-private val apkIconCache = android.util.LruCache<String, Bitmap>(80)
-
-private fun loadApkFileIcon(pm: PackageManager, apkPath: String): Bitmap? {
-    apkIconCache.get(apkPath)?.let { return it }
+private fun loadApkFileIcon(context: android.content.Context, apkPath: String): Bitmap? {
+    val file = File(apkPath)
+    if (!file.exists()) return null
+    com.niamo.nmanager.apk.ApkIconCache.get(file)?.let { return it }
     return runCatching {
-        val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.getPackageArchiveInfo(apkPath, PackageManager.PackageInfoFlags.of(0L))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.getPackageArchiveInfo(apkPath, 0)
+        val resolved = com.niamo.nmanager.apk.ApkLauncherIconResolver.extractBestIconFromApk(
+            context = context,
+            apkFile = file,
+            preferDirectRaster = true
+        )
+        resolved.bitmap?.also { bmp ->
+            com.niamo.nmanager.apk.ApkIconCache.put(file, bmp)
         }
-        val appInfo = pkgInfo?.applicationInfo?.apply {
-            sourceDir = apkPath
-            publicSourceDir = apkPath
-        } ?: return null
-        val drawable: Drawable = appInfo.loadIcon(pm)
-        val bmp = if (drawable is BitmapDrawable && drawable.bitmap != null) {
-            drawable.bitmap
-        } else {
-            val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 72
-            val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 72
-            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { target ->
-                val canvas = Canvas(target)
-                drawable.setBounds(0, 0, canvas.width, canvas.height)
-                drawable.draw(canvas)
-            }
-        }
-        apkIconCache.put(apkPath, bmp)
-        bmp
     }.getOrNull()
 }
 

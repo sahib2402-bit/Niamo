@@ -101,7 +101,10 @@ data class NApkEditResult(
     val verificationChecks: List<NApkVerificationItem>,
     val allEditsVerified: Boolean,
     val verifiedIconBitmap: Bitmap?,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val iconSimilarityPercent: Double? = null,
+    val adaptiveXmlEntriesFound: List<String> = emptyList(),
+    val extractedIconSource: String? = null
 )
 
 object NApkEditorEngine {
@@ -137,6 +140,55 @@ object NApkEditorEngine {
             return "Version code must be between 1 and 2,100,000,000."
         }
         return null
+    }
+
+    /**
+     * Verifies the launcher icon reported by Android PackageManager for an installed app against
+     * the user's selected custom icon image file.
+     */
+    fun verifyInstalledAppIcon(
+        context: Context,
+        packageName: String,
+        expectedIconFile: File
+    ): NApkVerificationItem {
+        if (!expectedIconFile.exists()) {
+            return NApkVerificationItem(
+                field = "Installed App Icon",
+                status = VerificationStatus.FAIL,
+                expected = "Custom icon file",
+                actual = "Expected icon file missing"
+            )
+        }
+        val expected = BitmapFactory.decodeFile(expectedIconFile.absolutePath)
+            ?: return NApkVerificationItem(
+                field = "Installed App Icon",
+                status = VerificationStatus.FAIL,
+                expected = "Valid custom icon image",
+                actual = "Could not decode expected icon"
+            )
+        val installed = ApkLauncherIconResolver.loadInstalledAppIcon(context, packageName)
+        return try {
+            if (installed == null) {
+                NApkVerificationItem(
+                    field = "Installed App Icon",
+                    status = VerificationStatus.WARN,
+                    expected = "PackageManager icon for $packageName",
+                    actual = "App not currently installed or icon unavailable"
+                )
+            } else {
+                val sim = ApkLauncherIconResolver.compareBitmapsSimilarity(expected, installed)
+                NApkVerificationItem(
+                    field = "Installed App Icon",
+                    status = if (sim.matches) VerificationStatus.PASS else VerificationStatus.FAIL,
+                    expected = "Matches selected icon",
+                    actual = "${sim.summary} (${sim.actualSize})",
+                    detail = if (sim.matches) "Verified via PackageManager.getApplicationIcon" else "Installed launcher icon differs from selected image."
+                )
+            }
+        } finally {
+            expected.recycle()
+            installed?.recycle()
+        }
     }
 
     suspend fun inspectApk(context: Context, apkFile: File): Result<NApkMetadata> = withContext(Dispatchers.IO) {
@@ -270,9 +322,8 @@ object NApkEditorEngine {
                 }
             }
 
-            val iconBmp = archiveInfo?.applicationInfo?.let { appInfo ->
-                runCatching { drawableToBitmap(appInfo.loadIcon(pm)) }.getOrNull()
-            } ?: decodeFirstRasterEntry(apkFile, iconEntries.toList())
+            val resolvedIcon = ApkLauncherIconResolver.extractBestIconFromApk(context, apkFile, preferDirectRaster = true)
+            val iconBmp = resolvedIcon.bitmap ?: decodeFirstRasterEntry(apkFile, iconEntries.toList())
 
             val notes = mutableListOf<String>()
             if (isSplit) {
@@ -317,18 +368,10 @@ object NApkEditorEngine {
     fun copyPickedIconToCache(context: Context, uri: Uri): Result<File> = runCatching {
         val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: error("Could not read selected image.")
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) {
-            "Selected file is not a supported image format (use PNG, JPEG, or WEBP)."
-        }
-        var sample = 1
-        while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
-        val decoded = BitmapFactory.decodeByteArray(raw, 0, raw.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: error("Unable to decode image.")
+        val decoded = ApkLauncherIconResolver.decodeNormalizedImageBytes(raw)
         val dir = File(context.cacheDir, "n_apk_editor_icons").apply { mkdirs() }
         val out = File(dir, "custom_icon_${System.currentTimeMillis()}.png")
-        FileOutputStream(out).use { fos -> decoded.compress(Bitmap.CompressFormat.PNG, 95, fos) }
+        FileOutputStream(out).use { fos -> decoded.compress(Bitmap.CompressFormat.PNG, 100, fos) }
         decoded.recycle()
         out
     }
@@ -355,14 +398,16 @@ object NApkEditorEngine {
 
             emit(NApkEditProgress("Reading APK manifest & resources.arsc…", 0, 1))
             val customIconBitmap = options.customIconFile?.takeIf { it.exists() }?.let {
-                BitmapFactory.decodeFile(it.absolutePath)
-                    ?: throw IllegalArgumentException("Could not decode custom icon image.")
+                val raw = it.readBytes()
+                ApkLauncherIconResolver.decodeNormalizedImageBytes(raw)
             }
 
+            try {
             var rawManifest: ByteArray? = null
             var rawArsc: ByteArray? = null
             var arscIdToRef: Map<Int, String> = emptyMap()
             var totalEntries = 0
+            val adaptiveXmlEntries = linkedSetOf<String>()
 
             ZipFile(metadata.sourceFile).use { zip ->
                 totalEntries = zip.entries().toList().count { !it.isDirectory }
@@ -385,15 +430,20 @@ object NApkEditorEngine {
             val manifestTargets = ArscIconAndLabelPatcher.extractManifestTargetResources(rawManifest!!)
             val warnings = metadata.compatibilityNotes.toMutableList()
 
-            // Prepare density-scaled PNGs for real ARSC icon replacement
+            // Prepare density-scaled lossless PNGs (aspect ratio preserved, zero cropping/tinting/overlays)
             val densityIconPaths = linkedMapOf<String, String>()
             val densityIconBytes = linkedMapOf<String, ByteArray>()
             if (customIconBitmap != null) {
-                emit(NApkEditProgress("Generating density-scaled launcher icons…", 0, totalEntries.coerceAtLeast(1)))
-                for ((bucket, px) in DENSITY_ICON_SPECS) {
+                emit(NApkEditProgress("Generating lossless density-scaled launcher icons…", 0, totalEntries.coerceAtLeast(1)))
+                val hiResSize = maxOf(customIconBitmap.width, customIconBitmap.height).coerceIn(192, 512)
+                val fullDensitySpecs = DENSITY_ICON_SPECS + listOf(
+                    "anydpi" to hiResSize,
+                    "nodpi" to hiResSize
+                )
+                for ((bucket, px) in fullDensitySpecs) {
                     val path = "res/mipmap-$bucket/$NEW_ICON_NAME"
                     densityIconPaths[bucket] = path
-                    densityIconBytes[path] = encodeSquarePngBytes(customIconBitmap, px)
+                    densityIconBytes[path] = ApkLauncherIconResolver.encodeSquarePngBytes(customIconBitmap, px)
                 }
             }
 
@@ -401,14 +451,21 @@ object NApkEditorEngine {
             var finalArsc: ByteArray? = rawArsc
             var arscIconIdsPatched = 0
             var arscLabelIdsPatched = 0
+            var arscAllIconConfigsVerified = true
             val discoveredIconRasterPaths = linkedSetOf<String>()
             discoveredIconRasterPaths += metadata.iconEntryPaths
             discoveredIconRasterPaths += manifestTargets.appIconRawPaths.filter {
-                it.substringAfterLast('.', "").lowercase(Locale.ROOT) in RASTER_EXTS
+                ApkLauncherIconResolver.isRasterPath(it)
             }
 
             val wantsIconPatch = customIconBitmap != null && manifestTargets.allIconResIds.isNotEmpty()
             val wantsLabelPatch = manifestTargets.allLabelResIds.isNotEmpty() && options.newAppName.trim().isNotEmpty()
+
+            if (wantsIconPatch && rawArsc == null) {
+                throw IllegalStateException(
+                    "Icon replacement failed: this APK declares resource icon IDs in AndroidManifest.xml, but resources.arsc is missing. Original APK was preserved untouched."
+                )
+            }
 
             if (rawArsc != null && (wantsIconPatch || wantsLabelPatch)) {
                 emit(NApkEditProgress("Patching resources.arsc icon & label entries…", 0, totalEntries.coerceAtLeast(1)))
@@ -423,12 +480,30 @@ object NApkEditorEngine {
                 finalArsc = patchResult.patchedBytes
                 arscIconIdsPatched = patchResult.iconResIdsPatched.size
                 arscLabelIdsPatched = patchResult.labelResIdsPatched.size
+                arscAllIconConfigsVerified = patchResult.verifiedAllIconConfigs
                 patchResult.originalIconPaths.forEach { p ->
-                    if (p.substringAfterLast('.', "").lowercase(Locale.ROOT) in RASTER_EXTS) {
-                        discoveredIconRasterPaths += p
+                    val norm = p.replace('\\', '/')
+                    if (ApkLauncherIconResolver.isRasterPath(norm)) {
+                        discoveredIconRasterPaths += norm
+                    } else if (norm.lowercase(Locale.ROOT).endsWith(".xml")) {
+                        adaptiveXmlEntries += norm
                     }
                 }
                 warnings += patchResult.warnings
+            }
+
+            // Inspect any referenced adaptive-icon XML files for diagnostic visibility
+            if (adaptiveXmlEntries.isNotEmpty()) {
+                ZipFile(metadata.sourceFile).use { zip ->
+                    for (xmlPath in adaptiveXmlEntries) {
+                        val entry = zip.getEntry(xmlPath) ?: continue
+                        val xmlBytes = zip.getInputStream(entry).use { it.readBytes() }
+                        val refs = ApkLauncherIconResolver.inspectAdaptiveIconXml(xmlBytes)
+                        if (refs.isNotEmpty()) {
+                            warnings += "Replaced adaptive icon XML ($xmlPath) referencing ${refs.joinToString()} with direct lossless PNGs."
+                        }
+                    }
+                }
             }
 
             val decodedXml = AxmlParser.decodeXml(rawManifest!!, uniqueIdToRef).getOrThrow()
@@ -446,7 +521,9 @@ object NApkEditorEngine {
             val targetIconSet = if (customIconBitmap != null) discoveredIconRasterPaths else emptySet()
             var replacedIcons = 0
             if (customIconBitmap != null && arscIconIdsPatched == 0 && targetIconSet.isEmpty()) {
-                warnings += "Custom icon was selected, but no icon resource IDs or raster icon entries were found to replace in this APK."
+                throw IllegalStateException(
+                    "Icon replacement failed: no supported launcher icon resource IDs or raster icon entries were found in this APK. Original APK was preserved untouched."
+                )
             }
 
             outputApk.parentFile?.mkdirs()
@@ -477,13 +554,13 @@ object NApkEditorEngine {
                                     writer.writeEntry(name, finalArsc!!, stored = true, alignment = 4)
                                 }
                                 customIconBitmap != null && name in densityIconBytes -> {
-                                    writer.writeEntry(name, densityIconBytes.getValue(name), stored = false)
+                                    writer.writeEntry(name, densityIconBytes.getValue(name), stored = true, alignment = 4)
                                     replacedIcons++
                                 }
                                 customIconBitmap != null && name in targetIconSet -> {
                                     val origBytes = zip.getInputStream(e).use { it.readBytes() }
-                                    val replacement = encodeResizedIconBytes(customIconBitmap, origBytes, name)
-                                    writer.writeEntry(name, replacement, stored = false)
+                                    val replacement = ApkLauncherIconResolver.encodeMatchingFormatBytes(customIconBitmap, origBytes, name)
+                                    writer.writeEntry(name, replacement, stored = true, alignment = 4)
                                     replacedIcons++
                                 }
                                 isNativeSo && e.method == ZipEntry.STORED -> {
@@ -514,11 +591,11 @@ object NApkEditorEngine {
                             }
                         }
 
-                        // Inject new density-scaled icon PNGs referenced by patched resources.arsc
+                        // Inject new density-scaled icon PNGs referenced by patched resources.arsc (STORED & 4-byte aligned)
                         if (customIconBitmap != null && arscIconIdsPatched > 0) {
                             for ((path, pngBytes) in densityIconBytes) {
                                 if (writtenEntries.add(path)) {
-                                    writer.writeEntry(path, pngBytes, stored = false)
+                                    writer.writeEntry(path, pngBytes, stored = true, alignment = 4)
                                     replacedIcons++
                                 }
                             }
@@ -554,18 +631,35 @@ object NApkEditorEngine {
                 }
 
                 // Post-export verification directly against the actual output APK on disk
-                emit(NApkEditProgress("Verifying exported APK on disk…", totalEntries, totalEntries.coerceAtLeast(1)))
+                emit(NApkEditProgress("Verifying exported APK & icon pixels on disk…", totalEntries, totalEntries.coerceAtLeast(1)))
                 val verification = verifyExportedApk(
                     context = context,
                     outputApk = outputApk,
                     options = options,
+                    expectedIconBitmap = customIconBitmap,
                     expectedDensityIconPaths = if (arscIconIdsPatched > 0) densityIconBytes.keys else emptySet(),
                     replacedIconEntries = replacedIcons,
+                    arscAllIconConfigsVerified = arscAllIconConfigsVerified,
                     signatureReport = report,
                     signedOk = signedOk
                 )
 
-                customIconBitmap?.recycle()
+                // Invalidate File Manager / dialog icon cache for the exported path
+                ApkIconCache.invalidate(outputApk.absolutePath)
+
+                // Never silently export an APK whose selected custom icon failed real verification
+                val iconCheckFailed = customIconBitmap != null &&
+                    verification.checks.any { (it.field == "App Icon" || it.field == "Icon Pixel Match") && it.status == VerificationStatus.FAIL }
+                if (iconCheckFailed) {
+                    val reasons = verification.checks
+                        .filter { it.status == VerificationStatus.FAIL }
+                        .joinToString("; ") { "${it.field}: ${it.actual}" }
+                    runCatching { if (outputApk.exists()) outputApk.delete() }
+                    throw IllegalStateException(
+                        "Icon verification failed ($reasons). Export aborted so a wrong-icon APK is not saved. Original APK was preserved untouched."
+                    )
+                }
+
                 val res = NApkEditResult(
                     outputApk = outputApk,
                     originalPackage = metadata.packageName,
@@ -581,7 +675,10 @@ object NApkEditorEngine {
                     verificationChecks = verification.checks,
                     allEditsVerified = verification.allEditsPassed,
                     verifiedIconBitmap = verification.decodedIconBitmap,
-                    warnings = warnings.distinct()
+                    warnings = warnings.distinct(),
+                    iconSimilarityPercent = verification.iconSimilarityPercent,
+                    adaptiveXmlEntriesFound = adaptiveXmlEntries.toList(),
+                    extractedIconSource = verification.extractedIconSource
                 )
                 val finalStage = when {
                     !verification.allEditsPassed -> "Verification reported failed changes"
@@ -601,6 +698,9 @@ object NApkEditorEngine {
             } finally {
                 tempUnsigned.delete()
             }
+            } finally {
+                customIconBitmap?.recycle()
+            }
         } catch (t: Throwable) {
             emit(
                 NApkEditProgress(
@@ -617,15 +717,19 @@ object NApkEditorEngine {
     private data class ExportVerificationSummary(
         val checks: List<NApkVerificationItem>,
         val allEditsPassed: Boolean,
-        val decodedIconBitmap: Bitmap?
+        val decodedIconBitmap: Bitmap?,
+        val iconSimilarityPercent: Double? = null,
+        val extractedIconSource: String? = null
     )
 
     private fun verifyExportedApk(
         context: Context,
         outputApk: File,
         options: NApkEditOptions,
+        expectedIconBitmap: Bitmap?,
         expectedDensityIconPaths: Set<String>,
         replacedIconEntries: Int,
+        arscAllIconConfigsVerified: Boolean,
         signatureReport: ApkSignatureReport?,
         signedOk: Boolean
     ): ExportVerificationSummary {
@@ -634,9 +738,11 @@ object NApkEditorEngine {
         val expectedPkg = options.newPackageName.trim()
         val expectedVerName = options.newVersionName.trim()
         val expectedVerCode = options.newVersionCode
-        val customIconRequested = options.customIconFile?.exists() == true
+        val customIconRequested = expectedIconBitmap != null
 
         var decodedIcon: Bitmap? = null
+        var iconSimilarity: Double? = null
+        var extractedSource: String? = null
 
         ZipFile(outputApk).use { zip ->
             val manifestEntry = zip.getEntry("AndroidManifest.xml")
@@ -731,67 +837,134 @@ object NApkEditorEngine {
                 actual = actualVerCode?.toString() ?: "(missing)"
             )
 
-            // 5. App Icon
-            if (customIconRequested) {
-                var iconOk = false
+            // 5. App Icon (ALL ARSC configs + injected ZIP integrity + actual pixel comparison + PackageManager cross-check)
+            if (customIconRequested && expectedIconBitmap != null) {
+                var allConfigsOk = arscAllIconConfigsVerified
+                val staleXmlPaths = linkedSetOf<String>()
                 var actualDesc = "Not applied"
                 var iconDetail: String? = null
+
                 if (arscBytes != null && targets.allIconResIds.isNotEmpty()) {
-                    val resolvedPaths = targets.allIconResIds.mapNotNull { id ->
-                        id to ArscIconAndLabelPatcher.resolveBestStringForResId(arscBytes, id, preferFilePath = true)
-                    }
-                    val allPointToRaster = resolvedPaths.isNotEmpty() && resolvedPaths.all { (_, path) ->
-                        path != null &&
-                            path.substringAfterLast('.', "").lowercase(Locale.ROOT) in RASTER_EXTS &&
-                            zip.getEntry(path) != null &&
-                            (expectedDensityIconPaths.isEmpty() || path in expectedDensityIconPaths)
-                    }
-                    val samplePath = resolvedPaths.firstOrNull { (_, p) ->
-                        p != null && zip.getEntry(p) != null && p.substringAfterLast('.', "").lowercase(Locale.ROOT) in RASTER_EXTS
-                    }?.second
-                    if (samplePath != null) {
-                        val bytes = zip.getInputStream(zip.getEntry(samplePath)).use { it.readBytes() }
-                        decodedIcon = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    }
-                    iconOk = allPointToRaster && decodedIcon != null
-                    actualDesc = if (iconOk) {
-                        "$samplePath ($replacedIconEntries icon entries)"
+                    val allSnaps = ArscIconAndLabelPatcher.resolveEntriesForResIds(arscBytes, targets.allIconResIds)
+                    val allResolved = allSnaps.values.flatten()
+                    if (allResolved.isEmpty()) {
+                        allConfigsOk = false
+                        actualDesc = "No icon entries resolved from resources.arsc"
                     } else {
-                        resolvedPaths.firstOrNull()?.second ?: "Unresolved icon ID"
-                    }
-                    if (!iconOk) {
-                        iconDetail = "Expected all manifest icon IDs to point to injected raster PNGs."
-                    }
-                } else if (replacedIconEntries > 0) {
-                    val fallbackEntry = expectedDensityIconPaths.firstOrNull { zip.getEntry(it) != null }
-                    if (fallbackEntry != null) {
-                        val bytes = zip.getInputStream(zip.getEntry(fallbackEntry)).use { it.readBytes() }
-                        decodedIcon = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    }
-                    iconOk = decodedIcon != null
-                    actualDesc = "$replacedIconEntries raster entries replaced"
-                }
-                checks += NApkVerificationItem(
-                    field = "App Icon",
-                    status = if (iconOk) VerificationStatus.PASS else VerificationStatus.FAIL,
-                    expected = "Custom PNG in all launcher icon targets",
-                    actual = actualDesc,
-                    detail = iconDetail
-                )
-            } else {
-                // Still decode the current icon from output APK for preview
-                if (arscBytes != null && targets.allIconResIds.isNotEmpty()) {
-                    val path = ArscIconAndLabelPatcher.resolveBestStringForResId(arscBytes, targets.allIconResIds.first(), preferFilePath = true)
-                    if (path != null && path.substringAfterLast('.', "").lowercase(Locale.ROOT) in RASTER_EXTS) {
-                        zip.getEntry(path)?.let { entry ->
-                            val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                            decodedIcon = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        for (snap in allResolved) {
+                            val p = snap.stringValue?.replace('\\', '/')
+                            val isValidInjectedRaster = p != null &&
+                                ApkLauncherIconResolver.isRasterPath(p) &&
+                                zip.getEntry(p) != null &&
+                                (expectedDensityIconPaths.isEmpty() || p in expectedDensityIconPaths)
+                            if (!isValidInjectedRaster) {
+                                allConfigsOk = false
+                                if (p != null && p.lowercase(Locale.ROOT).endsWith(".xml")) {
+                                    staleXmlPaths += p
+                                }
+                            }
+                        }
+                        actualDesc = if (allConfigsOk) {
+                            "${allResolved.size} ARSC config slot(s) verified ($replacedIconEntries PNG entries)"
+                        } else if (staleXmlPaths.isNotEmpty()) {
+                            "Stale adaptive/XML ref(s): ${staleXmlPaths.take(2).joinToString()}"
+                        } else {
+                            "One or more icon configs do not point to injected PNGs"
                         }
                     }
+                    // Verify every injected density PNG exists in ZIP & decodes cleanly
+                    for (p in expectedDensityIconPaths) {
+                        val e = zip.getEntry(p)
+                        if (e == null) {
+                            allConfigsOk = false
+                            iconDetail = "Missing injected icon entry: $p"
+                            break
+                        }
+                        val bytes = zip.getInputStream(e).use { it.readBytes() }
+                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        if (bmp == null) {
+                            allConfigsOk = false
+                            iconDetail = "Corrupt injected icon entry: $p"
+                            break
+                        }
+                        bmp.recycle()
+                    }
+                } else if (replacedIconEntries > 0) {
+                    actualDesc = "$replacedIconEntries raster entries replaced"
+                } else {
+                    allConfigsOk = false
                 }
-                if (decodedIcon == null && archiveInfo?.applicationInfo != null) {
-                    decodedIcon = runCatching { drawableToBitmap(archiveInfo.applicationInfo!!.loadIcon(pm)) }.getOrNull()
+
+                // Extract the actual launcher icon from the exported APK on disk
+                val extracted = ApkLauncherIconResolver.extractBestIconFromApk(
+                    context = context,
+                    apkFile = outputApk,
+                    preferDirectRaster = true
+                )
+                decodedIcon = extracted.bitmap
+                extractedSource = extracted.entryPath ?: extracted.sourceKind.name
+
+                checks += NApkVerificationItem(
+                    field = "App Icon",
+                    status = if (allConfigsOk && decodedIcon != null) VerificationStatus.PASS else VerificationStatus.FAIL,
+                    expected = "All manifest icon configs & density PNGs replaced",
+                    actual = actualDesc,
+                    detail = iconDetail ?: extracted.entryPath?.let { "Extracted from: $it" }
+                )
+
+                // Pixel-level comparison against the exact selected custom image
+                if (decodedIcon != null) {
+                    val sim = ApkLauncherIconResolver.compareBitmapsSimilarity(expectedIconBitmap, decodedIcon)
+                    iconSimilarity = sim.similarityPercent
+                    checks += NApkVerificationItem(
+                        field = "Icon Pixel Match",
+                        status = if (sim.matches) VerificationStatus.PASS else VerificationStatus.FAIL,
+                        expected = "Matches selected custom icon (>= 82%)",
+                        actual = "${sim.summary} (actual ${sim.actualSize})",
+                        detail = if (sim.matches) {
+                            "Compared exported APK icon pixels directly against selected image."
+                        } else {
+                            "Extracted icon from rebuilt APK does not visually match the selected image."
+                        }
+                    )
+                } else {
+                    checks += NApkVerificationItem(
+                        field = "Icon Pixel Match",
+                        status = VerificationStatus.FAIL,
+                        expected = "Decodable launcher icon from exported APK",
+                        actual = "Could not extract launcher icon for comparison"
+                    )
                 }
+
+                // Cross-check what Android PackageManager renders when parsing the archive
+                val pmIcon = ApkLauncherIconResolver.loadViaPackageManager(context, outputApk)
+                if (pmIcon != null) {
+                    try {
+                        val pmSim = ApkLauncherIconResolver.compareBitmapsSimilarity(expectedIconBitmap, pmIcon)
+                        checks += NApkVerificationItem(
+                            field = "System Icon Preview",
+                            status = if (pmSim.matches) VerificationStatus.PASS else VerificationStatus.WARN,
+                            expected = "PackageManager renders selected icon",
+                            actual = "${pmSim.summary} (${pmSim.actualSize})",
+                            detail = if (pmSim.matches) {
+                                "Verified via PackageManager.getPackageArchiveInfo."
+                            } else {
+                                "System archive preview differed; verify APK icon directly on device after uninstalling any older copy."
+                            }
+                        )
+                    } finally {
+                        pmIcon.recycle()
+                    }
+                }
+            } else {
+                // Still decode the actual crisp icon from output APK for preview
+                val extracted = ApkLauncherIconResolver.extractBestIconFromApk(
+                    context = context,
+                    apkFile = outputApk,
+                    preferDirectRaster = true
+                )
+                decodedIcon = extracted.bitmap
+                extractedSource = extracted.entryPath ?: extracted.sourceKind.name
                 checks += NApkVerificationItem(
                     field = "App Icon",
                     status = VerificationStatus.PASS,
@@ -837,8 +1010,8 @@ object NApkEditorEngine {
             )
         }
 
-        val allEditsPassed = checks.filter { it.field != "Signature" }.all { it.status == VerificationStatus.PASS }
-        return ExportVerificationSummary(checks, allEditsPassed, decodedIcon)
+        val allEditsPassed = checks.filter { it.field != "Signature" && it.field != "System Icon Preview" }.all { it.status == VerificationStatus.PASS }
+        return ExportVerificationSummary(checks, allEditsPassed, decodedIcon, iconSimilarity, extractedSource)
     }
 
     internal fun rewriteManifestForEdit(

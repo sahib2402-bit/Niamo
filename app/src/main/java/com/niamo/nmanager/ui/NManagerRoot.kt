@@ -165,9 +165,14 @@ import com.niamo.nmanager.ui.screens.WebPreviewStudioScreen
 import com.niamo.nmanager.performance.PerformanceMonitor
 import com.niamo.nmanager.ui.components.ShowFpsOverlay
 import com.niamo.nmanager.ui.screens.NBuilderScreen
+import com.niamo.nmanager.ui.screens.NConverterScreen
+import com.niamo.nmanager.ui.screens.NSleepScreen
 import com.niamo.nmanager.ui.screens.PerformanceDiagnosticsScreen
 import com.niamo.nmanager.ui.screens.ShowFpsSettingsScreen
 import com.niamo.nmanager.ui.screens.SignatureVerificationManagerScreen
+import com.niamo.nmanager.ui.components.PremiumAboutDialog
+import com.niamo.nmanager.filesystem.NManagerStorage
+import androidx.compose.material.icons.filled.Warning
 import com.niamo.nmanager.ui.theme.LocalReduceAnimations
 import com.niamo.nmanager.ui.theme.NManagerMotion
 import com.niamo.nmanager.ui.theme.NManagerTheme
@@ -194,6 +199,7 @@ fun NManagerRoot(
     val activePane by viewModel.activePane.collectAsStateWithLifecycle()
     val leftPane by viewModel.leftPane.collectAsStateWithLifecycle()
     val rightPane by viewModel.rightPane.collectAsStateWithLifecycle()
+    val storageInitState by viewModel.storageInitState.collectAsStateWithLifecycle()
     val toast by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -276,6 +282,8 @@ fun NManagerRoot(
             "performance_diagnostics" -> ActiveViewer.PerformanceDiagnostics
             "n_builder" -> ActiveViewer.NBuilder
             "show_fps" -> ActiveViewer.ShowFps
+            "n_converter" -> ActiveViewer.NConverter
+            "n_sleep" -> ActiveViewer.NSleep
             else -> null
         }
         if (viewer != null) {
@@ -332,6 +340,8 @@ fun NManagerRoot(
             is ActiveViewer.ShowFps -> "Show FPS"
             is ActiveViewer.PerformanceDiagnostics -> "Performance"
             is ActiveViewer.NGamesHub -> "N Games"
+            is ActiveViewer.NConverter -> "N Converter"
+            is ActiveViewer.NSleep -> "N Sleep"
             else -> activeViewer::class.simpleName ?: topSection.label
         }
     }
@@ -371,27 +381,39 @@ fun NManagerRoot(
                                 .padding(horizontal = 16.dp, vertical = 16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ProfileAvatarImage(
-                                profileLogoPath = settings.profileLogoPath,
-                                fallbackLogoId = settings.selectedLogoId,
-                                contentDescription = "User profile logo",
-                                modifier = Modifier.size(40.dp)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    settings.profileName.ifBlank { "N Manager User" },
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurface
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        closeDrawerAndRun { showAboutDialog = true }
+                                    }
+                                    .padding(vertical = 4.dp, horizontal = 2.dp)
+                                    .testTag("drawer_profile_header"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ProfileAvatarImage(
+                                    profileLogoPath = settings.profileLogoPath,
+                                    fallbackLogoId = settings.selectedLogoId,
+                                    contentDescription = "User profile logo",
+                                    modifier = Modifier.size(40.dp)
                                 )
-                                Text(
-                                    "N Manager • Local Suite",
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        settings.profileName.ifBlank { "N Manager User" },
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        "N Manager • Tap for About",
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = {
@@ -883,6 +905,59 @@ fun NManagerRoot(
                         enabled = settings.nMusicEnabled,
                         onOpenPlaylist = { viewModel.openViewer(ActiveViewer.NMusicSettings) }
                     )
+                    val errState = storageInitState
+                    if (errState is NManagerStorage.StorageInitState.Error) {
+                        androidx.compose.material3.Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .testTag("storage_error_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Warning,
+                                    contentDescription = "Storage error",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        errState.title,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                    Text(
+                                        errState.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { viewModel.retryStorageInit() },
+                                    modifier = Modifier.testTag("storage_error_retry_btn")
+                                ) {
+                                    Text("Retry", color = MaterialTheme.colorScheme.error)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        viewModel.closeViewer()
+                                        viewModel.selectTopSection(TopSection.SETTINGS)
+                                    },
+                                    modifier = Modifier.testTag("storage_error_settings_btn")
+                                ) {
+                                    Text("Settings")
+                                }
+                            }
+                        }
+                    }
                     val trashEntries by viewModel.trashEntries.collectAsStateWithLifecycle()
                     val safMounts by viewModel.safMounts.collectAsStateWithLifecycle()
                     val navState = activeViewer to topSection
@@ -994,6 +1069,14 @@ fun NManagerRoot(
                                 viewModel = viewModel,
                                 onBack = { viewModel.closeViewer() }
                             )
+                            is ActiveViewer.NConverter -> NConverterScreen(
+                                onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
+                            is ActiveViewer.NSleep -> NSleepScreen(
+                                onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
                         }
                         }
                     }
@@ -1021,32 +1104,17 @@ fun NManagerRoot(
                 onFinished = { splashDismissed = true }
             )
         }
-        }
-        }
-    }
 
-    if (showAboutDialog) {
-        AlertDialog(
-            onDismissRequest = { showAboutDialog = false },
-            title = { Text("About N Manager") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("N Manager (by Niamo)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Native dual-pane Android File Manager & APK Engineering Suite.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Text(
-                        "Includes Installed Apps extraction (with split APK support), Binary AndroidManifest.xml decoding & editing, Multi-DEX & Smali browser/assembler, APK v1/v2/v3 signing & optimization, Encrypted DEX inspection, Code/HEX/SQLite editors, and Archive management.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showAboutDialog = false }) { Text("Close") }
-            }
-        )
+        if (showAboutDialog) {
+            PremiumAboutDialog(
+                profileName = settings.profileName,
+                profileLogoPath = settings.profileLogoPath,
+                selectedLogoId = settings.selectedLogoId,
+                onDismiss = { showAboutDialog = false }
+            )
+        }
+        }
+        }
     }
 }
 

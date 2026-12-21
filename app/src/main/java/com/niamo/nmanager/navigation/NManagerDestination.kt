@@ -73,6 +73,10 @@ sealed interface ActiveViewer {
     data object PerformanceDiagnostics : ActiveViewer
     data object NBuilder : ActiveViewer
     data object ShowFps : ActiveViewer
+
+    // N Converter & N Sleep (Digital Wellbeing)
+    data object NConverter : ActiveViewer
+    data object NSleep : ActiveViewer
 }
 
 enum class ProtectionMode(val title: String, val subtitle: String) {

@@ -182,21 +182,16 @@ class ApkAnalyzerEngine(
                 publicSourceDir = apkFile.absolutePath
             }
             val label = appInfo?.loadLabel(pm)?.toString()
-            val iconDrawable = appInfo?.loadIcon(pm)
-            val bmp = iconDrawable?.let { drawableToBitmap(it) }
+            val resolvedIcon = ApkLauncherIconResolver.extractBestIconFromApk(
+                context = context,
+                apkFile = apkFile,
+                preferDirectRaster = true
+            )
+            val bmp = resolvedIcon.bitmap ?: appInfo?.loadIcon(pm)?.let {
+                ApkLauncherIconResolver.drawableToCrispBitmap(it)
+            }
             Triple(label, bmp, pkgInfo)
         }.getOrDefault(Triple(null, null, null))
-    }
-
-    private fun drawableToBitmap(drawable: Drawable): Bitmap {
-        if (drawable is BitmapDrawable && drawable.bitmap != null) return drawable.bitmap
-        val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 128
-        val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 128
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        drawable.setBounds(0, 0, canvas.width, canvas.height)
-        drawable.draw(canvas)
-        return bitmap
     }
 
     fun verifyApkSignature(apkFile: File): ApkSignatureReport {

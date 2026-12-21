@@ -214,13 +214,16 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
     private var leftSearchJob: Job? = null
     private var rightSearchJob: Job? = null
 
+    private val _storageInitState = MutableStateFlow<NManagerStorage.StorageInitState>(NManagerStorage.StorageInitState.Initializing)
+    val storageInitState: StateFlow<NManagerStorage.StorageInitState> = _storageInitState.asStateFlow()
+
     init {
+        retryStorageInit()
         viewModelScope.launch(Dispatchers.IO) {
-            NManagerStorage.ensureStructure(app)
             val saved = runCatching { settingsRepo.settingsFlow.first() }.getOrNull()
             if (saved != null) {
-                val leftTarget = resolveStartupPath(saved.leftStartupPathMode, saved.lastLeftPath, initialHome)
-                val rightTarget = resolveStartupPath(saved.rightStartupPathMode, saved.lastRightPath, fileRepo.appWorkspaceDir.absolutePath)
+                val leftTarget = runCatching { resolveStartupPath(saved.leftStartupPathMode, saved.lastLeftPath, initialHome) }.getOrDefault(initialHome)
+                val rightTarget = runCatching { resolveStartupPath(saved.rightStartupPathMode, saved.lastRightPath, fileRepo.appWorkspaceDir.absolutePath) }.getOrDefault(fileRepo.appWorkspaceDir.absolutePath)
                 withContext(Dispatchers.Main) {
                     if (leftTarget != _leftPane.value.currentPath) {
                         _leftPane.update { it.copy(currentPath = leftTarget, rootPath = leftTarget) }
@@ -257,6 +260,20 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
                     refreshPane(PaneSide.LEFT)
                     refreshPane(PaneSide.RIGHT)
                 }
+        }
+    }
+
+    fun retryStorageInit() {
+        _storageInitState.value = NManagerStorage.StorageInitState.Initializing
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = NManagerStorage.ensureStructureSafe(app)
+            _storageInitState.value = result
+            if (result is NManagerStorage.StorageInitState.Ready && result.layout.rejectedDirectories.isNotEmpty()) {
+                val bad = result.layout.rejectedDirectories.keys.joinToString(", ")
+                withContext(Dispatchers.Main) {
+                    showToast("Storage recovered with fallback. Skipped: $bad")
+                }
+            }
         }
     }
 
@@ -353,9 +370,18 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
         _topSection.value = TopSection.FILES
         _fileSubTab.value = FileSubTab.BROWSE
         viewModelScope.launch(Dispatchers.IO) {
-            val layout = NManagerStorage.ensureStructure(app)
+            val state = NManagerStorage.ensureStructureSafe(app)
+            _storageInitState.value = state
+            val target = when (state) {
+                is NManagerStorage.StorageInitState.Ready -> state.layout.rootDir.absolutePath
+                is NManagerStorage.StorageInitState.Error -> {
+                    withContext(Dispatchers.Main) { showToast(state.message) }
+                    fileRepo.appWorkspaceDir.absolutePath
+                }
+                NManagerStorage.StorageInitState.Initializing -> fileRepo.appWorkspaceDir.absolutePath
+            }
             withContext(Dispatchers.Main) {
-                navigateTo(_activePane.value, layout.rootDir.absolutePath, isSaf = false)
+                navigateTo(_activePane.value, target, isSaf = false)
             }
         }
     }
@@ -431,7 +457,10 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
             StartupPathMode.HOME -> initialHome
             StartupPathMode.INTERNAL_STORAGE -> android.os.Environment.getExternalStorageDirectory()?.absolutePath ?: fallback
             StartupPathMode.DOWNLOADS -> android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)?.absolutePath ?: fallback
-            StartupPathMode.NMANAGER_FOLDER -> NManagerStorage.ensureStructure(app).rootDir.absolutePath
+            StartupPathMode.NMANAGER_FOLDER -> when (val st = NManagerStorage.ensureStructureSafe(app)) {
+                is NManagerStorage.StorageInitState.Ready -> st.layout.rootDir.absolutePath
+                else -> fallback
+            }
             StartupPathMode.WORKSPACE -> fileRepo.appWorkspaceDir.absolutePath
         }
         val f = File(candidate)
