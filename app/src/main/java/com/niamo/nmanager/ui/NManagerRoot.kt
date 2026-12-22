@@ -1050,6 +1050,14 @@ fun NManagerRoot(
                             is ActiveViewer.NProtectionDashboard -> NProtectionDashboardScreen(
                                 initialApkFile = viewer.initialApkFile,
                                 onBack = { viewModel.closeViewer() },
+                                onOpenFolder = { folderPath ->
+                                    viewModel.closeViewer()
+                                    viewModel.navigateTo(activePane, folderPath, isSaf = false)
+                                },
+                                onOpenInNManager = { apkFile ->
+                                    viewModel.closeViewer()
+                                    viewModel.openViewer(ActiveViewer.ApkActionWorkspace(apkFile))
+                                },
                                 onMessage = { viewModel.showToast(it) }
                             )
                             is ActiveViewer.SignatureVerificationManager -> SignatureVerificationManagerScreen(

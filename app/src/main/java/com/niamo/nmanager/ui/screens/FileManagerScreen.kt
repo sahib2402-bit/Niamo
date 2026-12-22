@@ -615,6 +615,11 @@ private fun MtFilePaneColumn(
     var contextEntry by remember { mutableStateOf<FileEntry?>(null) }
     var openWithEntry by remember { mutableStateOf<FileEntry?>(null) }
     var cloneTargetApk by remember { mutableStateOf<File?>(null) }
+    var addToApkRequest by remember { mutableStateOf<Triple<File, List<File>, String>?>(null) }
+
+    val oppositePaneState by (if (paneState.side == PaneSide.LEFT) viewModel.rightPane else viewModel.leftPane)
+        .collectAsStateWithLifecycle()
+    val oppositeApkBrowse = oppositePaneState.apkBrowse
 
     val displayedEntries = paneState.searchResults ?: paneState.entries
     val selectedEntries = remember(displayedEntries, paneState.selectedIds) {
@@ -843,21 +848,27 @@ private fun MtFilePaneColumn(
 
         if (isInsideApk && paneState.apkBrowse != null) {
             val apkFile = paneState.apkBrowse.apkFile
-            val apkActions = buildList {
-                add(GridMenuAction("open", "Open", Icons.Default.FolderOpen) {
-                    handleEntryClick(paneState, entry, viewModel, onOpenApk, onShowMultiDex)
-                })
-                if (!entry.isDirectory) {
-                    add(GridMenuAction("extract", "Extract", Icons.Default.Unarchive) {
-                        viewModel.openApkZipEntry(apkFile, entry) { allDex, tapped ->
-                            onShowMultiDex(apkFile, allDex, tapped)
-                        }
-                    })
-                }
-                add(GridMenuAction("properties", "Properties", Icons.Default.Info) {
+            val addArrow = if (paneState.side == PaneSide.RIGHT) "<- Extract" else "Extract ->"
+            val apkActions = listOf(
+                GridMenuAction("add", addArrow, Icons.Default.Add, enabled = !entry.isDirectory) {
+                    viewModel.openApkZipEntry(apkFile, entry) { allDex, tapped ->
+                        onShowMultiDex(apkFile, allDex, tapped)
+                    }
+                },
+                GridMenuAction("move", moveArrow, Icons.Default.ContentCut, enabled = false) {},
+                GridMenuAction("link", linkArrow, Icons.Default.Link, enabled = false) {},
+                GridMenuAction("rename", "Rename", Icons.Default.DriveFileRenameOutline, enabled = false) {},
+                GridMenuAction("delete", "Delete", Icons.Default.Delete, isDestructive = true, enabled = false) {},
+                GridMenuAction("compress", "Compress", Icons.Default.FolderZip, enabled = false) {},
+                GridMenuAction("properties", "Properties", Icons.Default.Info) {
                     onProperties(entry)
-                })
-            }
+                },
+                GridMenuAction("share", "Share", Icons.Default.Share, enabled = false) {},
+                GridMenuAction("open_with", "Open with…", Icons.Default.Archive) {
+                    handleEntryClick(paneState, entry, viewModel, onOpenApk, onShowMultiDex)
+                },
+                GridMenuAction("bookmark", "Add to bookmarks", Icons.Default.BookmarkAdd, enabled = false) {},
+            )
             TwoColumnActionMenuDialog(
                 actions = apkActions,
                 headerTitle = entry.name,
@@ -866,62 +877,75 @@ private fun MtFilePaneColumn(
                 testTag = "apk_inner_context_menu"
             )
         } else {
-            val actionMap = linkedMapOf(
-                "copy" to GridMenuAction("copy", copyArrow, Icons.Default.ContentCopy) {
-                    viewModel.transferToOppositePane(paneState.side, listOf(entry), move = false)
-                },
-                "move" to GridMenuAction("move", moveArrow, Icons.Default.ContentCut) {
-                    viewModel.transferToOppositePane(paneState.side, listOf(entry), move = true)
-                },
-                "link" to GridMenuAction("link", linkArrow, Icons.Default.Link) {
-                    viewModel.linkToOppositePane(paneState.side, entry)
-                },
-                "rename" to GridMenuAction("rename", "Rename", Icons.Default.DriveFileRenameOutline) {
-                    onRename(entry)
-                },
-                "delete" to GridMenuAction("delete", "Delete", Icons.Default.Delete, isDestructive = true) {
-                    onDelete(listOf(entry))
-                },
-                "compress" to GridMenuAction("compress", "Compress", Icons.Default.FolderZip) {
-                    onCompress(listOf(entry))
-                },
-                "properties" to GridMenuAction("properties", "Properties", Icons.Default.Info) {
-                    onProperties(entry)
-                },
-                "share" to GridMenuAction("share", "Share", Icons.Default.Share) {
-                    if (entry.isDirectory) {
-                        viewModel.showToast("Compress a folder before sharing.")
+            val addArrowLabel = if (paneState.side == PaneSide.RIGHT) "<- Add" else "Add ->"
+            val actionMap = linkedMapOf<String, GridMenuAction>()
+            if (oppositeApkBrowse != null && entryFile != null) {
+                actionMap["add_to_apk"] = GridMenuAction("add_to_apk", addArrowLabel, Icons.Default.Add) {
+                    val batch = if (selectedEntries.isNotEmpty() && selectedEntries.any { it.id == entry.id }) {
+                        selectedEntries.filter { !it.isSafDocument }.map { File(it.path) }
                     } else {
-                        runCatching {
-                            context.startActivity(Intent.createChooser(viewModel.fileRepo.buildShareIntent(entry), "Share ${entry.name}"))
-                        }.onFailure { viewModel.showToast("Share failed: ${it.message}") }
+                        listOf(entryFile)
                     }
-                },
-                "extract_to" to GridMenuAction("extract_to", "Extract to…", Icons.Default.Unarchive) {
-                    if (entryFile != null && isArchive) {
-                        val destDir = File(NManagerStorage.extractedApkDir(context), entryFile.nameWithoutExtension)
-                        destDir.mkdirs()
-                        viewModel.extractArchive(entryFile, destDir)
-                    } else {
-                        viewModel.showToast("Select a ZIP/APK/archive file to extract.")
-                    }
-                },
-                "sign_file" to GridMenuAction("sign_file", "Sign file", Icons.Default.Draw) {
-                    if (isApk && entryFile != null) {
-                        viewModel.openViewer(ActiveViewer.ApkSignerTool(entryFile))
-                    } else {
-                        viewModel.showToast("Only APK files can be signed with APK Signer.")
-                    }
-                },
-                "open_with" to GridMenuAction("open_with", "Open with…", Icons.Default.Archive) {
-                    openWithEntry = entry
-                },
-                "bookmark" to GridMenuAction("bookmark", "Add to bookmarks", Icons.Default.BookmarkAdd) {
-                    viewModel.addBookmark(entry, favorite = true)
+                    addToApkRequest = Triple(oppositeApkBrowse.apkFile, batch, oppositeApkBrowse.innerDir)
                 }
-            )
+            }
+            actionMap["copy"] = GridMenuAction("copy", copyArrow, Icons.Default.ContentCopy) {
+                viewModel.transferToOppositePane(paneState.side, listOf(entry), move = false)
+            }
+            actionMap["move"] = GridMenuAction("move", moveArrow, Icons.Default.ContentCut) {
+                viewModel.transferToOppositePane(paneState.side, listOf(entry), move = true)
+            }
+            actionMap["link"] = GridMenuAction("link", linkArrow, Icons.Default.Link) {
+                viewModel.linkToOppositePane(paneState.side, entry)
+            }
+            actionMap["rename"] = GridMenuAction("rename", "Rename", Icons.Default.DriveFileRenameOutline) {
+                onRename(entry)
+            }
+            actionMap["delete"] = GridMenuAction("delete", "Delete", Icons.Default.Delete, isDestructive = true) {
+                onDelete(listOf(entry))
+            }
+            actionMap["compress"] = GridMenuAction("compress", "Compress", Icons.Default.FolderZip) {
+                onCompress(listOf(entry))
+            }
+            actionMap["properties"] = GridMenuAction("properties", "Properties", Icons.Default.Info) {
+                onProperties(entry)
+            }
+            actionMap["share"] = GridMenuAction("share", "Share", Icons.Default.Share) {
+                if (entry.isDirectory) {
+                    viewModel.showToast("Compress a folder before sharing.")
+                } else {
+                    runCatching {
+                        context.startActivity(Intent.createChooser(viewModel.fileRepo.buildShareIntent(entry), "Share ${entry.name}"))
+                    }.onFailure { viewModel.showToast("Share failed: ${it.message}") }
+                }
+            }
+            actionMap["extract_to"] = GridMenuAction("extract_to", "Extract to…", Icons.Default.Unarchive) {
+                if (entryFile != null && isArchive) {
+                    val destDir = File(NManagerStorage.extractedApkDir(context), entryFile.nameWithoutExtension)
+                    destDir.mkdirs()
+                    viewModel.extractArchive(entryFile, destDir)
+                } else {
+                    viewModel.showToast("Select a ZIP/APK/archive file to extract.")
+                }
+            }
+            actionMap["sign_file"] = GridMenuAction("sign_file", "Sign file", Icons.Default.Draw) {
+                if (isApk && entryFile != null) {
+                    viewModel.openViewer(ActiveViewer.ApkSignerTool(entryFile))
+                } else {
+                    viewModel.showToast("Only APK files can be signed with APK Signer.")
+                }
+            }
+            actionMap["open_with"] = GridMenuAction("open_with", "Open with…", Icons.Default.Archive) {
+                openWithEntry = entry
+            }
+            actionMap["bookmark"] = GridMenuAction("bookmark", "Add to bookmarks", Icons.Default.BookmarkAdd) {
+                viewModel.addBookmark(entry, favorite = true)
+            }
             val orderedIds = SettingsPreferencesRepository.parseActionMenuOrder(settings.actionMenuOrderCsv)
-            val orderedActions = orderedIds.mapNotNull { actionMap[it] }
+            val orderedActions = buildList {
+                actionMap["add_to_apk"]?.let { add(it) }
+                addAll(orderedIds.mapNotNull { actionMap[it] })
+            }
             TwoColumnActionMenuDialog(
                 actions = orderedActions,
                 onDismiss = { contextEntry = null },
@@ -972,6 +996,24 @@ private fun MtFilePaneColumn(
             viewModel = viewModel,
             onDismiss = { cloneTargetApk = null },
             onOpenAdvanced = { viewModel.openViewer(ActiveViewer.CloneApkTool(target)) }
+        )
+    }
+
+    addToApkRequest?.let { (targetApk, sources, destDir) ->
+        com.niamo.nmanager.ui.components.MtAddToApkDialog(
+            targetApk = targetApk,
+            sources = sources,
+            initialDestinationPath = destDir,
+            onDismiss = { addToApkRequest = null },
+            onCompleted = { outputApk ->
+                viewModel.refreshPane(paneState.side)
+                if (oppositePaneState.apkBrowse != null) {
+                    viewModel.openApkInPane(oppositePaneState.side, outputApk)
+                } else {
+                    viewModel.refreshPane(oppositePaneState.side)
+                }
+            },
+            onMessage = { viewModel.showToast(it) }
         )
     }
 }

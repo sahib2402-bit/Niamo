@@ -385,6 +385,45 @@ fun NApkEditorScreen(
                                     Text("v${meta.versionName} (${meta.versionCode}) • ${meta.dexCount} DEX${if (meta.isSplitApk) " • Split APK" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
+                            val abiReport by androidx.compose.runtime.produceState<com.niamo.nmanager.apk.AbiCompatibilityReport?>(
+                                initialValue = null,
+                                key1 = meta.sourceFile.absolutePath
+                            ) {
+                                value = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        com.niamo.nmanager.apk.AbiCompatibilityAnalyzer.analyzeApk(meta.sourceFile)
+                                    }.getOrNull()
+                                }
+                            }
+                            abiReport?.let { abi ->
+                                Surface(
+                                    color = if (abi.isCompatibleWithDevice && !abi.isSplitBaseWarning)
+                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                                    else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("n_apk_editor_abi_card")
+                                ) {
+                                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(
+                                            "ABI & Native Libraries: ${abi.summaryLine()}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (abi.isCompatibleWithDevice && !abi.isSplitBaseWarning)
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            else MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                        Text(
+                                            "Device: ${abi.deviceAbis.joinToString()} • APK: ${abi.apkAbis.ifEmpty { listOf("None") }.joinToString()}" +
+                                                if (abi.hasLibMain) " • libmain.so: ${abi.libMainAbis.joinToString()}" else "",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        abi.warnings.forEach { w ->
+                                            Text("• $w", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
                             if (meta.compatibilityNotes.isNotEmpty()) {
                                 Surface(
                                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),

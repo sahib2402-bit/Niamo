@@ -3,7 +3,9 @@ package com.niamo.nmanager.protection
 import android.content.Context
 import com.android.tools.smali.dexlib2.DexFileFactory
 import com.android.tools.smali.dexlib2.Opcodes
+import com.niamo.nmanager.apk.AbiCompatibilityAnalyzer
 import com.niamo.nmanager.apk.ApkSigningEngine
+import com.niamo.nmanager.apk.ApkZipAligner
 import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.security.AppProtectionEngine
 import com.niamo.nmanager.security.DexProtectionAuditor
@@ -18,10 +20,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 
 data class NProtectionBuildRequest(
     val sourceApk: File,
@@ -56,6 +56,7 @@ object NProtectionBuildEngine {
         request: NProtectionBuildRequest,
         onUpdate: (NProtectionBuildState) -> Unit,
     ): Result<NProtectionHistoryRecord> = withContext(Dispatchers.IO) {
+        val startMs = System.currentTimeMillis()
         val logs = mutableListOf<String>()
         val steps = mutableListOf<ProtectionStepOutcome>()
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -98,12 +99,17 @@ object NProtectionBuildEngine {
             currentCoroutineContext().ensureActive()
             emit(20, "Analyzing DEX, Manifest, ELF & resources…")
             val beforeAnalysis = NProtectionAnalyzer.analyzeApk(src, workDir, request.r8Config).getOrThrow()
-            log("Analyzed ${beforeAnalysis.packageName}: DEX=${beforeAnalysis.dexCount}, Classes=${beforeAnalysis.classCount}, SO=${beforeAnalysis.nativeLibraries.size}, Debug=${beforeAnalysis.sourceFileExposedCount}")
+            val beforeAbi = AbiCompatibilityAnalyzer.analyzeApk(src)
+            val forceStoreNativeLibs = beforeAbi.extractNativeLibsFalse
+            log("Analyzed ${beforeAnalysis.packageName}: DEX=${beforeAnalysis.dexCount}, Classes=${beforeAnalysis.classCount}, SO=${beforeAnalysis.nativeLibraries.size}, ABIs=${beforeAbi.apkAbis.joinToString().ifBlank { "none" }}, Debug=${beforeAnalysis.sourceFileExposedCount}")
+            if (beforeAbi.warnings.isNotEmpty()) {
+                beforeAbi.warnings.forEach { log("ABI/Split notice: $it") }
+            }
             steps.add(
                 ProtectionStepOutcome(
                     "Compatibility Analysis",
-                    if (beforeAnalysis.compatibilityWarnings.isEmpty()) BuildStepStatus.PASS else BuildStepStatus.WARN,
-                    "DEX=${beforeAnalysis.dexCount}, SO=${beforeAnalysis.nativeLibraries.size}, Warnings=${beforeAnalysis.compatibilityWarnings.size}",
+                    if (beforeAnalysis.compatibilityWarnings.isEmpty() && beforeAbi.warnings.isEmpty()) BuildStepStatus.PASS else BuildStepStatus.WARN,
+                    "DEX=${beforeAnalysis.dexCount}, SO=${beforeAnalysis.nativeLibraries.size}, ABIs=${beforeAbi.apkAbis.size}, Warnings=${beforeAnalysis.compatibilityWarnings.size + beforeAbi.warnings.size}",
                 ),
             )
 
@@ -177,7 +183,7 @@ object NProtectionBuildEngine {
                 currentCoroutineContext().ensureActive()
                 emit(58, "Stripping DEX SourceFile & debug line metadata (dexlib2)…")
                 val strippedApk = File(workDir, "${baseName}_stripped.apk")
-                val strippedCount = rebuildApkStrippingDexDebug(workingApk, strippedApk, workDir)
+                val strippedCount = rebuildApkStrippingDexDebug(workingApk, strippedApk, workDir, forceStoreNativeLibs)
                 workingApk = strippedApk
                 log("Stripped debug metadata from $strippedCount class(es); DEX bytecode verified readable.")
                 steps.add(
@@ -232,21 +238,17 @@ object NProtectionBuildEngine {
                 steps.add(ProtectionStepOutcome("Asset AES-256-GCM Encryption", BuildStepStatus.SKIPPED, "APK contains no files under assets/."))
             }
 
-            // Step 8: Ensure clean 4-byte aligned STORED resources.arsc rebuild
+            // Step 8: Ensure exact 4-byte aligned STORED resources.arsc & 4KB/16KB aligned native .so libs
             currentCoroutineContext().ensureActive()
-            emit(80, "Rebuilding & aligning APK container…")
-            if (workingApk == src) {
-                rebuildAlignedApkCopy(workingApk, finalUnsignedApk)
-            } else {
-                rebuildAlignedApkCopy(workingApk, finalUnsignedApk)
-            }
-            log("Container rebuilt with 4-byte aligned STORED resources.arsc.")
-            steps.add(ProtectionStepOutcome("APK Container Rebuild & Alignment", BuildStepStatus.PASS, "${finalUnsignedApk.length()} bytes"))
+            emit(80, "Rebuilding & page-aligning APK container…")
+            rebuildAlignedApkCopy(workingApk, finalUnsignedApk, forceStoreNativeLibs)
+            log("Container rebuilt with 4-byte aligned STORED resources.arsc and page-aligned native .so libraries.")
+            steps.add(ProtectionStepOutcome("APK Container Rebuild & Alignment", BuildStepStatus.PASS, "${finalUnsignedApk.length()} bytes (4B arsc + 4KB/16KB .so)"))
 
-            // Step 9: Sign final APK with real v1/v2/v3 signatures
+            // Step 9: Sign final APK with real v1/v2/v3 signatures (collision-safe unique filename)
             currentCoroutineContext().ensureActive()
             emit(88, "Signing APK (v1 + v2 + v3)…")
-            val outApk = File(outDir, "${baseName}_${request.mode.name.lowercase()}_$stamp.apk")
+            val outApk = resolveUniqueApkFile(outDir, "${baseName}_${request.mode.name.lowercase()}_$stamp")
             val ks = ApkSigningEngine.ensureDevKeystore(context).getOrThrow()
             ApkSigningEngine.signApk(
                 inputApk = finalUnsignedApk,
@@ -259,25 +261,37 @@ object NProtectionBuildEngine {
                 v2Enabled = true,
                 v3Enabled = true,
             ).getOrThrow()
-            log("Signed APK written: ${outApk.name}")
+            log("Signed APK written: ${outApk.absolutePath}")
 
-            // Step 10: Real post-export verification
+            // Step 10: Real post-export verification (apksig + ELF + DEX + SHA-256 native libs + alignment)
             currentCoroutineContext().ensureActive()
-            emit(95, "Verifying signed APK, DEX & native libraries…")
+            emit(95, "Verifying signed APK, DEX, alignment & native .so SHA-256…")
             val afterAnalysis = NProtectionAnalyzer.analyzeApk(outApk, workDir, request.r8Config).getOrThrow()
+            val libDiff = AbiCompatibilityAnalyzer.compareNativeLibraries(src, outApk)
+            val arscOff = ApkZipAligner.inspectEntryDataOffset(outApk, "resources.arsc")
+            val arscOk = arscOff == null || (arscOff >= 0L && arscOff % 4L == 0L)
             val sigOk = afterAnalysis.signatureReport.isVerified
             val schemesLabel = afterAnalysis.signatureReport.verifiedSchemesLabel()
             val elfOk = afterAnalysis.nativeLibraries.all { it.isValidElf && it.abiMatchesFolder }
-            val overallOk = sigOk && elfOk && afterAnalysis.dexCount == beforeAnalysis.dexCount
-            log("Verification: signature=$sigOk ($schemesLabel), elfOk=$elfOk, dex=${afterAnalysis.dexCount}/${beforeAnalysis.dexCount}")
+            val libsOk = libDiff.allPreserved && libDiff.libMainPreserved
+            val overallOk = sigOk && elfOk && libsOk && arscOk && afterAnalysis.dexCount == beforeAnalysis.dexCount
+            log("Verification: sig=$sigOk ($schemesLabel), elf=$elfOk, libs=${libDiff.summary}, arsc4B=$arscOk, dex=${afterAnalysis.dexCount}/${beforeAnalysis.dexCount}")
+            steps.add(
+                ProtectionStepOutcome(
+                    "Native Library SHA-256 & Alignment Check",
+                    if (libsOk && arscOk) BuildStepStatus.PASS else BuildStepStatus.FAIL,
+                    "${libDiff.summary}; resources.arsc 4B=${if (arscOk) "OK" else "UNALIGNED"}",
+                ),
+            )
             steps.add(
                 ProtectionStepOutcome(
                     "Post-Export Verification (apksig + ELF + DEX)",
                     if (overallOk) BuildStepStatus.PASS else BuildStepStatus.FAIL,
-                    "Signature=${if (sigOk) "VALID" else "INVALID"} ($schemesLabel), ELF=${if (elfOk) "OK" else "MISMATCH"}",
+                    "Signature=${if (sigOk) "VALID" else "INVALID"} ($schemesLabel), ELF=${if (elfOk) "OK" else "MISMATCH"}, DEX=${afterAnalysis.dexCount}/${beforeAnalysis.dexCount}",
                 ),
             )
 
+            val durationMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
             val tempRec = NProtectionHistoryRecord(
                 id = UUID.randomUUID().toString(),
                 timestampMillis = System.currentTimeMillis(),
@@ -297,11 +311,14 @@ object NProtectionBuildEngine {
                 overallSuccess = overallOk,
                 steps = steps,
                 reportFilePath = "",
+                buildDurationMs = durationMs,
+                outputFolderPath = outDir.absolutePath,
+                nativeLibVerificationSummary = libDiff.summary,
             )
             val (txtReport, _) = NProtectionHistoryStore.exportReportFiles(context, tempRec)
             val finalRecord = tempRec.copy(reportFilePath = txtReport.absolutePath)
             NProtectionHistoryStore.appendRecord(context, finalRecord)
-            log("Exported Before/After report: ${txtReport.name}")
+            log("Exported Before/After report: ${txtReport.name} (${durationMs}ms)")
 
             emit(
                 pct = 100,
@@ -324,32 +341,44 @@ object NProtectionBuildEngine {
         }
     }
 
-    private fun rebuildApkStrippingDexDebug(sourceApk: File, outApk: File, workDir: File): Int {
+    private fun resolveUniqueApkFile(dir: File, baseName: String): File {
+        dir.mkdirs()
+        var candidate = File(dir, "$baseName.apk")
+        var idx = 2
+        while (candidate.exists()) {
+            candidate = File(dir, "${baseName}_$idx.apk")
+            idx++
+        }
+        return candidate
+    }
+
+    private fun rebuildApkStrippingDexDebug(
+        sourceApk: File,
+        outApk: File,
+        workDir: File,
+        forceStoreNativeLibs: Boolean,
+    ): Int {
         var totalStripped = 0
         val dexWork = File(workDir, "strip_${System.nanoTime()}").apply { mkdirs() }
         try {
             ZipFile(sourceApk).use { zip ->
-                ZipOutputStream(FileOutputStream(outApk)).use { zos ->
-                    for (entry in zip.entries()) {
-                        if (entry.isDirectory || isSignatureEntry(entry.name)) continue
-                        if (entry.name.matches(Regex("""classes\d*\.dex"""))) {
-                            val inDex = File(dexWork, "in_${entry.name}")
-                            val outDex = File(dexWork, "out_${entry.name}")
+                ApkZipAligner.AlignedZipWriter(FileOutputStream(outApk)).use { writer ->
+                    val entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        val entry = entries.nextElement()
+                        if (entry.isDirectory || ApkZipAligner.isLegacySignatureEntry(entry.name)) continue
+                        val name = entry.name
+                        if (name.matches(Regex("""classes\d*\.dex"""))) {
+                            val inDex = File(dexWork, "in_${name}")
+                            val outDex = File(dexWork, "out_${name}")
                             zip.getInputStream(entry).use { inp -> inDex.outputStream().use { inp.copyTo(it) } }
                             val stripped = DexProtectionAuditor.stripDexDebugInfo(inDex, outDex).getOrThrow()
                             totalStripped += stripped
                             // Verify written DEX loads cleanly
                             DexFileFactory.loadDexFile(outDex, Opcodes.getDefault())
-                            val bytes = outDex.readBytes()
-                            val ze = ZipEntry(entry.name).apply {
-                                method = ZipEntry.DEFLATED
-                                size = bytes.size.toLong()
-                            }
-                            zos.putNextEntry(ze)
-                            zos.write(bytes)
-                            zos.closeEntry()
+                            writer.writeEntry(name, outDex.readBytes(), stored = false)
                         } else {
-                            writeZipEntryPreservingArsc(zip, entry, zos)
+                            writeAlignedEntry(zip, entry, writer, forceStoreNativeLibs)
                         }
                     }
                 }
@@ -360,38 +389,45 @@ object NProtectionBuildEngine {
         return totalStripped
     }
 
-    private fun rebuildAlignedApkCopy(sourceApk: File, outApk: File) {
-        ZipFile(sourceApk).use { zip ->
-            ZipOutputStream(FileOutputStream(outApk)).use { zos ->
-                for (entry in zip.entries()) {
-                    if (entry.isDirectory || isSignatureEntry(entry.name)) continue
-                    writeZipEntryPreservingArsc(zip, entry, zos)
+    private fun rebuildAlignedApkCopy(
+        sourceApk: File,
+        outApk: File,
+        forceStoreNativeLibs: Boolean,
+    ) {
+        ApkZipAligner.copyAlignedStrippedApk(sourceApk, outApk, forceStoreNativeLibs = forceStoreNativeLibs)
+    }
+
+    private fun writeAlignedEntry(
+        zip: ZipFile,
+        entry: ZipEntry,
+        writer: ApkZipAligner.AlignedZipWriter,
+        forceStoreNativeLibs: Boolean,
+    ) {
+        val name = entry.name
+        val lower = name.lowercase(Locale.ROOT)
+        val isArsc = lower == "resources.arsc"
+        val isNative = lower.startsWith("lib/") && lower.endsWith(".so")
+
+        when {
+            isArsc -> {
+                val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                writer.writeEntry(name, bytes, stored = true, alignment = 4)
+            }
+            isNative && (entry.method == ZipEntry.STORED || forceStoreNativeLibs) -> {
+                val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                val align = if (ApkZipAligner.requires16KbAlignment(bytes)) 16384 else 4096
+                writer.writeEntry(name, bytes, stored = true, alignment = align)
+            }
+            entry.method == ZipEntry.STORED && entry.size >= 0 && entry.crc >= 0 -> {
+                writer.writeStoredFromStream(name, entry.size, entry.crc, alignment = 4) { out ->
+                    zip.getInputStream(entry).use { it.copyTo(out) }
+                }
+            }
+            else -> {
+                writer.writeDeflatedFromStream(name) { out ->
+                    zip.getInputStream(entry).use { it.copyTo(out) }
                 }
             }
         }
-    }
-
-    private fun writeZipEntryPreservingArsc(zip: ZipFile, entry: ZipEntry, zos: ZipOutputStream) {
-        val bytes = zip.getInputStream(entry).use { it.readBytes() }
-        val mustStore = entry.name == "resources.arsc" || entry.method == ZipEntry.STORED
-        val ze = ZipEntry(entry.name)
-        if (mustStore) {
-            val crc = CRC32().apply { update(bytes) }.value
-            ze.method = ZipEntry.STORED
-            ze.size = bytes.size.toLong()
-            ze.compressedSize = bytes.size.toLong()
-            ze.crc = crc
-        } else {
-            ze.method = ZipEntry.DEFLATED
-        }
-        zos.putNextEntry(ze)
-        zos.write(bytes)
-        zos.closeEntry()
-    }
-
-    private fun isSignatureEntry(name: String): Boolean {
-        val upper = name.uppercase(Locale.ROOT)
-        return upper.startsWith("META-INF/") &&
-            (upper.endsWith(".SF") || upper.endsWith(".RSA") || upper.endsWith(".DSA") || upper.endsWith(".EC") || upper == "META-INF/MANIFEST.MF")
     }
 }

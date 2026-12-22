@@ -106,9 +106,9 @@ class HtmlToApkCompilerTest {
             NBuilderEngine.saveProject(configured).getOrThrow()
 
             val progressList = NBuilderEngine.buildRealApk(ctx, configured).toList()
-            assertTrue("Expected 9-stage progress emissions", progressList.size >= 9)
             val finalProg = progressList.last()
             assertTrue("Expected build success, got error: ${finalProg.error}", finalProg.error == null)
+            assertTrue("Expected 9-stage progress emissions, got ${progressList.size}", progressList.size >= 9)
             assertTrue(finalProg.isFinished)
 
             val result = finalProg.result

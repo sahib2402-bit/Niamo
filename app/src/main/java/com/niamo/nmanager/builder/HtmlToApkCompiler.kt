@@ -356,7 +356,7 @@ object HtmlToApkCompiler {
     ): String {
         val pkg = project.packageName.trim()
         val internetLine = if (project.requireInternet) {
-            "    <uses-permission android:name=\"android.permission.INTERNET\" />\n"
+            "<uses-permission android:name=\"android.permission.INTERNET\" />"
         } else ""
         val orientationAttr = if (project.orientation != NBuilderOrientation.AUTO) {
             "\n            android:screenOrientation=\"${project.orientation.manifestInt}\""
@@ -372,7 +372,8 @@ object HtmlToApkCompiler {
                 <uses-sdk
                     android:minSdkVersion="$minSdk"
                     android:targetSdkVersion="$targetSdk" />
-            $internetLine    <application
+                $internetLine
+                <application
                     android:label="@string/app_name"
                     android:icon="@mipmap/ic_launcher"
                     android:roundIcon="@mipmap/ic_launcher"

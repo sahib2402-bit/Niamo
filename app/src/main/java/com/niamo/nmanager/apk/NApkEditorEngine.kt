@@ -429,6 +429,9 @@ object NApkEditorEngine {
 
             val manifestTargets = ArscIconAndLabelPatcher.extractManifestTargetResources(rawManifest!!)
             val warnings = metadata.compatibilityNotes.toMutableList()
+            val abiReport = AbiCompatibilityAnalyzer.analyzeApk(metadata.sourceFile)
+            warnings += abiReport.warnings
+            val forceStoreNativeLibs = abiReport.extractNativeLibsFalse
 
             // Prepare density-scaled lossless PNGs (aspect ratio preserved, zero cropping/tinting/overlays)
             val densityIconPaths = linkedMapOf<String, String>()
@@ -563,7 +566,7 @@ object NApkEditorEngine {
                                     writer.writeEntry(name, replacement, stored = true, alignment = 4)
                                     replacedIcons++
                                 }
-                                isNativeSo && e.method == ZipEntry.STORED -> {
+                                isNativeSo && (e.method == ZipEntry.STORED || forceStoreNativeLibs) -> {
                                     val soBytes = zip.getInputStream(e).use { it.readBytes() }
                                     val align = if (ApkZipAligner.requires16KbAlignment(soBytes)) 16384 else 4096
                                     writer.writeEntry(name, soBytes, stored = true, alignment = align)
@@ -634,6 +637,7 @@ object NApkEditorEngine {
                 emit(NApkEditProgress("Verifying exported APK & icon pixels on disk…", totalEntries, totalEntries.coerceAtLeast(1)))
                 val verification = verifyExportedApk(
                     context = context,
+                    sourceApk = metadata.sourceFile,
                     outputApk = outputApk,
                     options = options,
                     expectedIconBitmap = customIconBitmap,
@@ -727,6 +731,7 @@ object NApkEditorEngine {
 
     private fun verifyExportedApk(
         context: Context,
+        sourceApk: File,
         outputApk: File,
         options: NApkEditOptions,
         expectedIconBitmap: Bitmap?,
@@ -1016,17 +1021,44 @@ object NApkEditorEngine {
                 )
             }
 
-            // 6. resources.arsc integrity & STORED requirement
+            // 6. resources.arsc integrity, STORED requirement & 4-byte offset alignment
             if (arscEntry != null && arscBytes != null) {
                 val arscStored = arscEntry.method == ZipEntry.STORED
                 val arscValid = ArscIconAndLabelPatcher.verifyArscStructure(arscBytes)
+                val arscOff = ApkZipAligner.inspectEntryDataOffset(outputApk, "resources.arsc")
+                val arscAligned = arscOff != null && arscOff >= 0L && arscOff % 4L == 0L
                 checks += NApkVerificationItem(
                     field = "resources.arsc",
-                    status = if (arscStored && arscValid) VerificationStatus.PASS else VerificationStatus.FAIL,
-                    expected = "Uncompressed (STORED) & valid structure",
-                    actual = "${if (arscStored) "STORED" else "DEFLATED"} • ${if (arscValid) "Valid" else "Invalid"}"
+                    status = if (arscStored && arscValid && arscAligned) VerificationStatus.PASS else VerificationStatus.FAIL,
+                    expected = "Uncompressed (STORED), 4-byte aligned & valid structure",
+                    actual = "${if (arscStored) "STORED" else "DEFLATED"} • ${if (arscAligned) "4B-aligned" else "unaligned"} • ${if (arscValid) "Valid" else "Invalid"}"
                 )
             }
+        }
+
+        // 6b. Native libraries SHA-256 preservation & ABI alignment check
+        val libDiff = AbiCompatibilityAnalyzer.compareNativeLibraries(sourceApk, outputApk)
+        if (libDiff.originalCount > 0) {
+            checks += NApkVerificationItem(
+                field = "Native Libraries",
+                status = if (libDiff.allPreserved && libDiff.libMainPreserved) VerificationStatus.PASS else VerificationStatus.FAIL,
+                expected = "${libDiff.originalCount} original .so lib(s) preserved verbatim & aligned",
+                actual = libDiff.summary,
+                detail = if (!libDiff.allPreserved) {
+                    (libDiff.missingEntries + libDiff.modifiedShaEntries + libDiff.unalignedStoredEntries)
+                        .take(4).joinToString("; ")
+                } else null
+            )
+        }
+        val postAbi = AbiCompatibilityAnalyzer.analyzeApk(outputApk)
+        if (postAbi.apkAbis.isNotEmpty()) {
+            checks += NApkVerificationItem(
+                field = "ABI Compatibility",
+                status = if (postAbi.isCompatibleWithDevice) VerificationStatus.PASS else VerificationStatus.WARN,
+                expected = "Matches device ABI (${postAbi.deviceAbis.joinToString()})",
+                actual = postAbi.summaryLine(),
+                detail = postAbi.warnings.firstOrNull()
+            )
         }
 
         // 7. Signature

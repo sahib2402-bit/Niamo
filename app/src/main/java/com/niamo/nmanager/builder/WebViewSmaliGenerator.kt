@@ -181,7 +181,7 @@ object WebViewSmaliGenerator {
                 invoke-virtual {v2, v0, v1}, Landroid/widget/FrameLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup${'$'}LayoutParams;)V
 
                 new-instance v0, $splashRunDesc
-                invoke-direct {v0, p0}, $splashRunDesc;-><init>($mainDesc)V
+                invoke-direct {v0, p0}, $splashRunDesc-><init>($mainDesc)V
                 iget-object v1, p0, $mainDesc->rootLayout:Landroid/widget/FrameLayout;
                 const-wide/16 v2, ${formatHexLong(splashDuration)}
                 invoke-virtual {v1, v0, v2, v3}, Landroid/widget/FrameLayout;->postDelayed(Ljava/lang/Runnable;J)Z
@@ -260,11 +260,11 @@ object WebViewSmaliGenerator {
 
                 # WebViewClient & WebChromeClient
                 new-instance v1, $webClientDesc
-                invoke-direct {v1, p0}, $webClientDesc;-><init>($mainDesc)V
+                invoke-direct {v1, p0}, $webClientDesc-><init>($mainDesc)V
                 invoke-virtual {v0, v1}, Landroid/webkit/WebView;->setWebViewClient(Landroid/webkit/WebViewClient;)V
 
                 new-instance v1, $chromeClientDesc
-                invoke-direct {v1, p0}, $chromeClientDesc;-><init>($mainDesc)V
+                invoke-direct {v1, p0}, $chromeClientDesc-><init>($mainDesc)V
                 invoke-virtual {v0, v1}, Landroid/webkit/WebView;->setWebChromeClient(Landroid/webkit/WebChromeClient;)V
 
                 new-instance v1, Landroid/widget/FrameLayout${'$'}LayoutParams;

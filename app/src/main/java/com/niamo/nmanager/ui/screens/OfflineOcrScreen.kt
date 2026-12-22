@@ -37,16 +37,23 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -82,22 +89,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.niamo.nmanager.filesystem.NManagerStorage
+import com.niamo.nmanager.ocr.OcrCachedImage
+import com.niamo.nmanager.ocr.OcrDiagnosticEntry
+import com.niamo.nmanager.ocr.OcrEngineException
+import com.niamo.nmanager.ocr.OcrErrorKind
 import com.niamo.nmanager.ocr.OcrExtractionResult
+import com.niamo.nmanager.ocr.OcrLoadedPreview
 import com.niamo.nmanager.ocr.OcrScript
+import com.niamo.nmanager.ocr.OcrScriptModelInfo
 import com.niamo.nmanager.ocr.OfflineOcrEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -117,21 +132,63 @@ fun OfflineOcrScreen(
     val scope = rememberCoroutineScope()
 
     var selectedScript by remember { mutableStateOf(OcrScript.LATIN) }
-    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var cachedImage by remember { mutableStateOf<OcrCachedImage?>(null) }
+    var loadedPreview by remember { mutableStateOf<OcrLoadedPreview?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var extraRotation by remember { mutableIntStateOf(0) }
+    var showPreview by remember { mutableStateOf(true) }
     var showBoxes by remember { mutableStateOf(true) }
     var extractedText by remember { mutableStateOf("") }
     var lastResult by remember { mutableStateOf<OcrExtractionResult?>(null) }
     var isProcessing by remember { mutableStateOf(false) }
+    var processingLabel by remember { mutableStateOf("") }
+    var errorKind by remember { mutableStateOf<OcrErrorKind?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var diagnostics by remember { mutableStateOf<List<OcrDiagnosticEntry>>(emptyList()) }
     var showCoverageDialog by remember { mutableStateOf(false) }
+    var showDiagnosticsDialog by remember { mutableStateOf(false) }
+    var showModelManager by remember { mutableStateOf(false) }
     var bengaliStatus by remember { mutableStateOf(OfflineOcrEngine.inspectBengaliModel(context)) }
+    var scriptModels by remember { mutableStateOf<List<OcrScriptModelInfo>>(OfflineOcrEngine.listScriptModels(context)) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+
+    fun recycleAllBitmaps(keepPreview: android.graphics.Bitmap? = null, keepResult: android.graphics.Bitmap? = null) {
+        loadedPreview?.bitmap?.let { bmp ->
+            if (bmp !== keepPreview && bmp !== keepResult && !bmp.isRecycled) bmp.recycle()
+        }
+        lastResult?.previewBitmap?.let { bmp ->
+            if (bmp !== keepPreview && bmp !== keepResult && !bmp.isRecycled) bmp.recycle()
+        }
+    }
+
+    fun clearAll() {
+        activeJob?.cancel()
+        activeJob = null
+        recycleAllBitmaps()
+        cachedImage?.file?.let { f -> runCatching { f.delete() } }
+        cachedImage = null
+        loadedPreview = null
+        lastResult = null
+        extractedText = ""
+        errorKind = null
+        errorMessage = null
+        diagnostics = emptyList()
+        extraRotation = 0
+        isProcessing = false
+        processingLabel = ""
+    }
 
     DisposableEffect(Unit) {
         onDispose {
-            lastResult?.previewBitmap?.let { if (!it.isRecycled) it.recycle() }
+            activeJob?.cancel()
+            recycleAllBitmaps()
+            cachedImage?.file?.let { f -> runCatching { f.delete() } }
         }
+    }
+
+    fun refreshModels() {
+        bengaliStatus = OfflineOcrEngine.inspectBengaliModel(context)
+        scriptModels = OfflineOcrEngine.listScriptModels(context)
     }
 
     fun copyToClipboard(label: String, text: String) {
@@ -140,30 +197,174 @@ fun OfflineOcrScreen(
         onMessage("Copied $label.")
     }
 
-    fun runOcr(uri: Uri, script: OcrScript, rotDeg: Int = extraRotation) {
-        selectedImageUri = uri
+    fun recordError(stage: String, err: Throwable) {
+        val kind = (err as? OcrEngineException)?.kind ?: OcrErrorKind.OCR_PROCESSING_FAILED
+        val msg = err.message ?: kind.label
+        errorKind = kind
+        errorMessage = msg
+        diagnostics = diagnostics + OcrDiagnosticEntry(stage, ok = false, detail = "${kind.label}: $msg")
+        onMessage("${kind.label}: $msg")
+    }
+
+    /**
+     * Runs OCR directly against the already-cached local image file (never re-opens a content URI).
+     */
+    fun runOcrOnCached(cached: OcrCachedImage, script: OcrScript, rotDeg: Int) {
+        activeJob?.cancel()
+        errorKind = null
         errorMessage = null
         isProcessing = true
-        val prevBmp = lastResult?.previewBitmap
-        scope.launch {
-            runCatching {
-                OfflineOcrEngine.recognizeFromUri(context, uri, script, rotDeg)
-            }.onSuccess { result ->
+        processingLabel = "Loading preview…"
+        val prevPreviewBmp = loadedPreview?.bitmap
+        val prevResultBmp = lastResult?.previewBitmap
+
+        activeJob = scope.launch {
+            try {
+                // Step 1: Always decode preview independently so user sees the image even if OCR fails or script is unavailable
+                val preview = OfflineOcrEngine.loadPreviewFromCached(cached, rotDeg)
+                loadedPreview = preview
+                diagnostics = preview.diagnostics
+                if (prevPreviewBmp != null && prevPreviewBmp !== preview.bitmap && prevPreviewBmp !== prevResultBmp && !prevPreviewBmp.isRecycled) {
+                    prevPreviewBmp.recycle()
+                }
+
+                if (!script.isBundledMlKit) {
+                    refreshModels()
+                    errorKind = OcrErrorKind.MODEL_UNAVAILABLE
+                    val msg = if (!bengaliStatus.isPresent) {
+                        "Bengali OCR model is not installed. Import ben.traineddata in Script Model Manager (ML Kit v2 does not bundle Bengali). No fake OCR text is generated."
+                    } else {
+                        "ben.traineddata (${bengaliStatus.sizeBytes / 1024} KB) is saved locally, but this APK build lacks the native Tesseract runtime required to run it. Switch to a bundled script for instant offline OCR."
+                    }
+                    errorMessage = msg
+                    diagnostics = diagnostics + OcrDiagnosticEntry("Model Check", ok = false, detail = msg)
+                    return@launch
+                }
+
+                // Step 2: Run bundled ML Kit v2 OCR
+                processingLabel = "Running ${script.displayName} OCR on device…"
+                val result = OfflineOcrEngine.recognizeFromCached(context, cached, script, rotDeg)
                 lastResult = result
                 extractedText = result.text
-                if (prevBmp != null && prevBmp !== result.previewBitmap && !prevBmp.isRecycled) {
-                    prevBmp.recycle()
+                diagnostics = result.diagnostics
+                if (prevResultBmp != null && prevResultBmp !== result.previewBitmap && prevResultBmp !== preview.bitmap && !prevResultBmp.isRecycled) {
+                    prevResultBmp.recycle()
                 }
                 if (result.text.isBlank()) {
-                    onMessage("No text detected in this image using ${script.displayName}.")
+                    onMessage("No text detected using ${script.displayName}. Try rotating or choosing another script.")
                 } else {
                     onMessage("Extracted ${result.blockCount} block(s), ${result.lineCount} line(s) offline.")
                 }
-            }.onFailure { err ->
-                errorMessage = err.message ?: "OCR failed to process image."
-                onMessage("OCR error: $errorMessage")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                recordError("OCR Pipeline", t)
+            } finally {
+                isProcessing = false
+                processingLabel = ""
             }
-            isProcessing = false
+        }
+    }
+
+    /**
+     * Caches a newly picked URI ONCE in app-private storage, cleans up previous cache,
+     * shows preview immediately, and runs OCR.
+     */
+    fun handlePickedUri(uri: Uri) {
+        activeJob?.cancel()
+        errorKind = null
+        errorMessage = null
+        extractedText = ""
+        lastResult = null
+        extraRotation = 0
+        isProcessing = true
+        processingLabel = "Importing selected image safely…"
+
+        val oldCached = cachedImage
+        val oldPreview = loadedPreview
+        val oldResult = lastResult
+
+        activeJob = scope.launch {
+            try {
+                val cached = OfflineOcrEngine.cacheSelectedImage(context, uri)
+                cachedImage = cached
+                diagnostics = cached.diagnostics
+                withContext(Dispatchers.IO) {
+                    OfflineOcrEngine.cleanupOldCachedImages(context, keepFile = cached.file)
+                }
+                if (oldCached != null && oldCached.file.canonicalPath != cached.file.canonicalPath) {
+                    runCatching { oldCached.file.delete() }
+                }
+
+                processingLabel = "Decoding image preview…"
+                val preview = OfflineOcrEngine.loadPreviewFromCached(cached, 0)
+                loadedPreview = preview
+                diagnostics = preview.diagnostics
+                oldPreview?.bitmap?.let { if (it !== preview.bitmap && !it.isRecycled) it.recycle() }
+                oldResult?.previewBitmap?.let { if (it !== preview.bitmap && !it.isRecycled) it.recycle() }
+
+                if (!selectedScript.isBundledMlKit) {
+                    refreshModels()
+                    errorKind = OcrErrorKind.MODEL_UNAVAILABLE
+                    errorMessage = "Image loaded successfully (${preview.originalWidth}×${preview.originalHeight}px). ${bengaliStatus.note}"
+                    diagnostics = diagnostics + OcrDiagnosticEntry("Model Check", ok = false, detail = bengaliStatus.note)
+                    return@launch
+                }
+
+                processingLabel = "Running ${selectedScript.displayName} OCR on device…"
+                val result = OfflineOcrEngine.recognizeFromCached(context, cached, selectedScript, 0)
+                lastResult = result
+                extractedText = result.text
+                diagnostics = result.diagnostics
+                if (result.text.isBlank()) {
+                    onMessage("Image loaded (${preview.originalWidth}×${preview.originalHeight}px), but no text was detected.")
+                } else {
+                    onMessage("Extracted ${result.blockCount} block(s), ${result.lineCount} line(s) offline.")
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                recordError("Image Import", t)
+            } finally {
+                isProcessing = false
+                processingLabel = ""
+            }
+        }
+    }
+
+    fun rotateCached(deltaDegrees: Int) {
+        val cached = cachedImage ?: return
+        val nextRot = ((extraRotation + deltaDegrees) % 360 + 360) % 360
+        extraRotation = nextRot
+        activeJob?.cancel()
+        isProcessing = true
+        processingLabel = "Rotating preview to ${nextRot}°…"
+        val prevBmp = loadedPreview?.bitmap
+        activeJob = scope.launch {
+            try {
+                val preview = OfflineOcrEngine.loadPreviewFromCached(cached, nextRot)
+                loadedPreview = preview
+                diagnostics = preview.diagnostics
+                if (prevBmp != null && prevBmp !== preview.bitmap && !prevBmp.isRecycled) prevBmp.recycle()
+                if (selectedScript.isBundledMlKit) {
+                    processingLabel = "Re-running OCR at ${nextRot}°…"
+                    val prevResBmp = lastResult?.previewBitmap
+                    val result = OfflineOcrEngine.recognizeFromCached(context, cached, selectedScript, nextRot)
+                    lastResult = result
+                    extractedText = result.text
+                    diagnostics = result.diagnostics
+                    if (prevResBmp != null && prevResBmp !== result.previewBitmap && !prevResBmp.isRecycled) {
+                        prevResBmp.recycle()
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                recordError("Rotate Image", t)
+            } finally {
+                isProcessing = false
+                processingLabel = ""
+            }
         }
     }
 
@@ -179,8 +380,7 @@ fun OfflineOcrScreen(
         val uri = pendingCameraUri
         pendingCameraUri = null
         if (success && uri != null) {
-            extraRotation = 0
-            runOcr(uri, selectedScript, 0)
+            handlePickedUri(uri)
         } else if (!success) {
             onMessage("Camera capture cancelled.")
         }
@@ -195,10 +395,10 @@ fun OfflineOcrScreen(
                 pendingCameraUri = uri
                 takePictureLauncher.launch(uri)
             }.onFailure { err ->
-                errorMessage = "Could not launch camera: ${err.message}"
-                onMessage(errorMessage!!)
+                recordError("Camera Launch", err)
             }
         } else {
+            errorKind = OcrErrorKind.URI_ACCESS_DENIED
             errorMessage = "Camera permission denied. Enable Camera permission in Settings or pick from Gallery."
             onMessage("Camera permission denied.")
         }
@@ -207,19 +407,19 @@ fun OfflineOcrScreen(
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri: Uri? ->
-        if (uri != null) {
-            extraRotation = 0
-            runOcr(uri, selectedScript, 0)
-        }
+        if (uri != null) handlePickedUri(uri)
+    }
+
+    val legacyGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri: Uri? ->
+        if (uri != null) handlePickedUri(uri)
     }
 
     val documentImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
-        if (uri != null) {
-            extraRotation = 0
-            runOcr(uri, selectedScript, 0)
-        }
+        if (uri != null) handlePickedUri(uri)
     }
 
     val bengaliModelPicker = rememberLauncherForActivityResult(
@@ -229,12 +429,11 @@ fun OfflineOcrScreen(
         scope.launch {
             OfflineOcrEngine.importBengaliModel(context, uri)
                 .onSuccess { file ->
-                    bengaliStatus = OfflineOcrEngine.inspectBengaliModel(context)
+                    refreshModels()
                     onMessage("Imported ${file.name} (${file.length() / 1024} KB).")
                 }
                 .onFailure { err ->
-                    errorMessage = err.message ?: "Failed to import ben.traineddata"
-                    onMessage(errorMessage!!)
+                    recordError("Import Model", err)
                 }
         }
     }
@@ -252,7 +451,7 @@ fun OfflineOcrScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            "Real On-Device Recognition • EXIF Rotation & Boxes",
+                            "Cached URI Pipeline • EXIF • Multi-Script",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -265,6 +464,21 @@ fun OfflineOcrScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            refreshModels()
+                            showModelManager = true
+                        },
+                        modifier = Modifier.testTag("ocr_model_manager_button"),
+                    ) {
+                        Icon(Icons.Filled.Storage, contentDescription = "Script Model Manager")
+                    }
+                    IconButton(
+                        onClick = { showDiagnosticsDialog = true },
+                        modifier = Modifier.testTag("ocr_diagnostics_button"),
+                    ) {
+                        Icon(Icons.Filled.BugReport, contentDescription = "OCR Diagnostics")
+                    }
                     IconButton(
                         onClick = { showCoverageDialog = true },
                         modifier = Modifier.testTag("ocr_coverage_info_button"),
@@ -309,24 +523,38 @@ fun OfflineOcrScreen(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = if (selectedScript.isBundledMlKit) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.errorContainer
-                            },
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                selectedScript.badge,
-                                style = MaterialTheme.typography.labelSmall,
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
                                 color = if (selectedScript.isBundledMlKit) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                    MaterialTheme.colorScheme.primaryContainer
                                 } else {
-                                    MaterialTheme.colorScheme.onErrorContainer
+                                    MaterialTheme.colorScheme.errorContainer
                                 },
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
+                            ) {
+                                Text(
+                                    selectedScript.badge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selectedScript.isBundledMlKit) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onErrorContainer
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    refreshModels()
+                                    showModelManager = true
+                                },
+                                modifier = Modifier.testTag("ocr_open_models_chip"),
+                            ) {
+                                Text("Models")
+                            }
                         }
                     }
                     Row(
@@ -338,11 +566,12 @@ fun OfflineOcrScreen(
                                 selected = selectedScript == script,
                                 onClick = {
                                     selectedScript = script
+                                    errorKind = null
                                     errorMessage = null
                                     if (script == OcrScript.BENGALI) {
-                                        bengaliStatus = OfflineOcrEngine.inspectBengaliModel(context)
+                                        refreshModels()
                                     } else {
-                                        selectedImageUri?.let { uri -> runOcr(uri, script, extraRotation) }
+                                        cachedImage?.let { cached -> runOcrOnCached(cached, script, extraRotation) }
                                     }
                                 },
                                 label = { Text(script.displayName) },
@@ -373,29 +602,36 @@ fun OfflineOcrScreen(
                                 Text(if (bengaliStatus.isPresent) "Replace ben.traineddata" else "Import ben.traineddata")
                             }
                             if (bengaliStatus.isPresent) {
-                                TextButton(onClick = {
-                                    OfflineOcrEngine.removeBengaliModel(context)
-                                    bengaliStatus = OfflineOcrEngine.inspectBengaliModel(context)
-                                    onMessage("Removed ben.traineddata")
-                                }) { Text("Remove") }
+                                TextButton(
+                                    onClick = {
+                                        OfflineOcrEngine.removeBengaliModel(context)
+                                        refreshModels()
+                                        onMessage("Removed ben.traineddata")
+                                    },
+                                    modifier = Modifier.testTag("ocr_remove_bengali_btn")
+                                ) { Text("Remove") }
                             }
                         }
                     }
                 }
             }
 
-            // Input buttons: Gallery, Camera, File/Screenshot
+            // Input buttons: Gallery, Camera, File, Legacy Gallery fallback
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
                     onClick = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                        )
+                        runCatching {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        }.onFailure {
+                            // Fallback seamlessly if Photo Picker is unavailable on older ROMs
+                            legacyGalleryLauncher.launch("image/*")
+                        }
                     },
-                    enabled = !isProcessing,
                     modifier = Modifier.weight(1f).testTag("ocr_pick_gallery_button"),
                 ) {
                     Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -412,13 +648,12 @@ fun OfflineOcrScreen(
                                 pendingCameraUri = uri
                                 takePictureLauncher.launch(uri)
                             }.onFailure { err ->
-                                errorMessage = "Could not launch camera: ${err.message}"
+                                recordError("Camera Launch", err)
                             }
                         } else {
                             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                         }
                     },
-                    enabled = !isProcessing,
                     modifier = Modifier.weight(1f).testTag("ocr_pick_camera_button"),
                 ) {
                     Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -427,7 +662,6 @@ fun OfflineOcrScreen(
                 }
                 OutlinedButton(
                     onClick = { documentImageLauncher.launch(arrayOf("image/*")) },
-                    enabled = !isProcessing,
                     modifier = Modifier.weight(1f).testTag("ocr_pick_file_button"),
                 ) {
                     Icon(Icons.Filled.Screenshot, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -438,11 +672,26 @@ fun OfflineOcrScreen(
 
             if (isProcessing) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(
-                    "Running ${selectedScript.displayName} OCR on device…",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        processingLabel.ifBlank { "Processing image…" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(
+                        onClick = {
+                            activeJob?.cancel()
+                            isProcessing = false
+                            processingLabel = ""
+                            onMessage("OCR job cancelled.")
+                        },
+                        modifier = Modifier.testTag("ocr_cancel_job_btn"),
+                    ) { Text("Cancel") }
+                }
             }
 
             errorMessage?.let { err ->
@@ -452,23 +701,58 @@ fun OfflineOcrScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                errorKind?.label ?: "OCR Notice",
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                         Text(
                             err,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        if (selectedImageUri != null && selectedScript.isBundledMlKit) {
-                            TextButton(onClick = { runOcr(selectedImageUri!!, selectedScript, extraRotation) }) {
-                                Text("Retry OCR")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (cachedImage != null && selectedScript.isBundledMlKit) {
+                                TextButton(
+                                    onClick = { runOcrOnCached(cachedImage!!, selectedScript, extraRotation) },
+                                    modifier = Modifier.testTag("ocr_error_retry_btn"),
+                                ) {
+                                    Text("Retry OCR")
+                                }
+                            }
+                            TextButton(
+                                onClick = { showDiagnosticsDialog = true },
+                                modifier = Modifier.testTag("ocr_error_diagnostics_btn"),
+                            ) {
+                                Text("Diagnostics")
+                            }
+                            TextButton(
+                                onClick = { legacyGalleryLauncher.launch("image/*") },
+                                modifier = Modifier.testTag("ocr_error_legacy_gallery_btn"),
+                            ) {
+                                Text("Pick via System")
                             }
                         }
                     }
                 }
             }
 
-            // Image preview + bounding box overlay + rotation controls
-            val previewBmp = lastResult?.previewBitmap?.takeIf { !it.isRecycled }
-            if (selectedImageUri != null) {
+            // Image preview + bounding box overlay + controls
+            val previewBmp = loadedPreview?.bitmap?.takeIf { !it.isRecycled }
+                ?: lastResult?.previewBitmap?.takeIf { !it.isRecycled }
+            if (cachedImage != null) {
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -481,38 +765,51 @@ fun OfflineOcrScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                lastResult?.let {
-                                    "${it.imageWidth}×${it.imageHeight}px • Rotated ${it.exifRotationApplied}°"
-                                } ?: "Preview",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    cachedImage?.displayName ?: "Selected Image",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    loadedPreview?.let {
+                                        "${it.originalWidth}×${it.originalHeight}px • ${cachedImage?.mimeType} • ${it.exifRotationApplied}°"
+                                    } ?: "${cachedImage?.mimeType} • ${(cachedImage?.sizeBytes ?: 0L) / 1024} KB",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                                 IconButton(
-                                    onClick = { showBoxes = !showBoxes },
-                                    modifier = Modifier.testTag("ocr_toggle_boxes_btn")
+                                    onClick = { showPreview = !showPreview },
+                                    modifier = Modifier.testTag("ocr_eye_preview_btn")
                                 ) {
                                     Icon(
-                                        if (showBoxes) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                                        contentDescription = "Toggle bounding boxes"
+                                        if (showPreview) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                                        contentDescription = if (showPreview) "Hide preview" else "Show preview"
                                     )
                                 }
                                 IconButton(
                                     enabled = !isProcessing,
-                                    onClick = {
-                                        val nextRot = (extraRotation + 90) % 360
-                                        extraRotation = nextRot
-                                        runOcr(selectedImageUri!!, selectedScript, nextRot)
-                                    },
+                                    onClick = { rotateCached(90) },
                                     modifier = Modifier.testTag("ocr_rotate_btn")
                                 ) {
                                     Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = "Rotate 90 degrees")
                                 }
                                 IconButton(
-                                    enabled = !isProcessing,
+                                    enabled = !isProcessing && extraRotation != 0,
+                                    onClick = { rotateCached(-extraRotation) },
+                                    modifier = Modifier.testTag("ocr_reset_rotation_btn")
+                                ) {
+                                    Icon(Icons.Filled.RestartAlt, contentDescription = "Reset rotation")
+                                }
+                                IconButton(
+                                    enabled = !isProcessing && selectedScript.isBundledMlKit,
                                     onClick = {
-                                        runOcr(selectedImageUri!!, selectedScript, extraRotation)
+                                        cachedImage?.let { runOcrOnCached(it, selectedScript, extraRotation) }
                                     },
                                     modifier = Modifier.testTag("ocr_extract_btn")
                                 ) {
@@ -521,14 +818,28 @@ fun OfflineOcrScreen(
                             }
                         }
 
-                        if (previewBmp != null) {
+                        if (showPreview && previewBmp != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                FilterChip(
+                                    selected = showBoxes,
+                                    onClick = { showBoxes = !showBoxes },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.GridView, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    },
+                                    label = { Text("Boxes") },
+                                    modifier = Modifier.testTag("ocr_toggle_boxes_chip"),
+                                )
+                            }
                             val ratio = (previewBmp.width.toFloat() / previewBmp.height.coerceAtLeast(1).toFloat())
                                 .coerceIn(0.4f, 3.0f)
                             val boxColor = MaterialTheme.colorScheme.primary
                             BoxWithConstraints(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 120.dp, max = 300.dp),
+                                    .heightIn(min = 120.dp, max = 320.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Box(
@@ -569,17 +880,24 @@ fun OfflineOcrScreen(
                                     }
                                 }
                             }
+                        } else if (!showPreview) {
+                            Text(
+                                "Preview hidden (tap the eye icon above to show).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
                         }
                     }
                 }
             }
 
-            // Action strip: Extract / Clear / Retry
-            if (selectedImageUri != null) {
+            // Action strip: Extract / Retry / Clear
+            if (cachedImage != null) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         enabled = !isProcessing && selectedScript.isBundledMlKit,
-                        onClick = { runOcr(selectedImageUri!!, selectedScript, extraRotation) },
+                        onClick = { cachedImage?.let { runOcrOnCached(it, selectedScript, extraRotation) } },
                         modifier = Modifier.weight(1f).testTag("ocr_run_extract_btn")
                     ) {
                         Icon(Icons.Filled.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -587,15 +905,7 @@ fun OfflineOcrScreen(
                         Text("Extract Text")
                     }
                     OutlinedButton(
-                        enabled = !isProcessing,
-                        onClick = {
-                            lastResult?.previewBitmap?.let { if (!it.isRecycled) it.recycle() }
-                            selectedImageUri = null
-                            lastResult = null
-                            extractedText = ""
-                            errorMessage = null
-                            extraRotation = 0
-                        },
+                        onClick = { clearAll() },
                         modifier = Modifier.testTag("ocr_clear_btn")
                     ) {
                         Icon(Icons.Filled.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -708,7 +1018,7 @@ fun OfflineOcrScreen(
                 }
             }
 
-            // Individual detected text blocks (tap to copy any block individually)
+            // Individual detected text blocks
             val blocks = lastResult?.blocks.orEmpty()
             if (blocks.isNotEmpty()) {
                 Card(
@@ -755,6 +1065,152 @@ fun OfflineOcrScreen(
 
             Spacer(Modifier.height(12.dp))
         }
+    }
+
+    if (showModelManager) {
+        AlertDialog(
+            onDismissRequest = { showModelManager = false },
+            title = { Text("Script Model Manager") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    scriptModels.forEach { info ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        info.script.displayName,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (info.offlineReady) MaterialTheme.colorScheme.primaryContainer
+                                        else MaterialTheme.colorScheme.errorContainer,
+                                    ) {
+                                        Text(
+                                            info.statusLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (info.offlineReady) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    info.sizeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    info.detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (info.canImport || info.canDelete) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (info.canImport) {
+                                            TextButton(
+                                                onClick = { bengaliModelPicker.launch(arrayOf("*/*")) },
+                                                modifier = Modifier.testTag("ocr_model_import_${info.script.name.lowercase()}"),
+                                            ) {
+                                                Text(if (info.installed) "Replace" else "Import")
+                                            }
+                                        }
+                                        if (info.canDelete) {
+                                            TextButton(
+                                                onClick = {
+                                                    OfflineOcrEngine.removeBengaliModel(context)
+                                                    refreshModels()
+                                                    onMessage("Removed ben.traineddata")
+                                                },
+                                                modifier = Modifier.testTag("ocr_model_delete_${info.script.name.lowercase()}"),
+                                            ) {
+                                                Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Remove")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showModelManager = false }) { Text("Close") }
+            },
+        )
+    }
+
+    if (showDiagnosticsDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiagnosticsDialog = false },
+            title = { Text("OCR Pipeline Diagnostics") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (diagnostics.isEmpty()) {
+                        Text(
+                            "Select an image to view URI validation, stream caching, bitmap decoding, and OCR diagnostics.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        diagnostics.forEach { entry ->
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    if (entry.ok) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = if (entry.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp).padding(top = 2.dp),
+                                )
+                                Column {
+                                    Text(entry.stage, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        entry.detail,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                if (diagnostics.isNotEmpty()) {
+                    TextButton(onClick = {
+                        val logText = diagnostics.joinToString("\n") {
+                            "[${if (it.ok) "OK" else "FAIL"}] ${it.stage}: ${it.detail}"
+                        }
+                        copyToClipboard("OCR diagnostics", logText)
+                    }) { Text("Copy") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDiagnosticsDialog = false }) { Text("Close") }
+            },
+        )
     }
 
     if (showCoverageDialog) {

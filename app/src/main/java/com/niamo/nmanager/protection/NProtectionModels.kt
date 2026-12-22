@@ -273,4 +273,7 @@ data class NProtectionHistoryRecord(
     val overallSuccess: Boolean,
     val steps: List<ProtectionStepOutcome>,
     val reportFilePath: String,
+    val buildDurationMs: Long = 0L,
+    val outputFolderPath: String = "",
+    val nativeLibVerificationSummary: String = "",
 )

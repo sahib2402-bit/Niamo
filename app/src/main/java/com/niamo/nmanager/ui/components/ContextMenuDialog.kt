@@ -33,6 +33,7 @@ data class GridMenuAction(
     val label: String,
     val icon: ImageVector,
     val isDestructive: Boolean = false,
+    val enabled: Boolean = true,
     val onClick: () -> Unit
 )
 
@@ -102,16 +103,16 @@ fun TwoColumnActionMenuDialog(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         pair.forEach { action ->
-                            val tint = if (action.isDestructive) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
+                            val tint = when {
+                                !action.enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                action.isDestructive -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurface
                             }
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
-                                    .clickable {
+                                    .clickable(enabled = action.enabled) {
                                         onDismiss()
                                         action.onClick()
                                     }
@@ -122,10 +123,10 @@ fun TwoColumnActionMenuDialog(
                                 Icon(
                                     imageVector = action.icon,
                                     contentDescription = action.label,
-                                    tint = if (action.isDestructive) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
+                                    tint = when {
+                                        !action.enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                        action.isDestructive -> MaterialTheme.colorScheme.error
+                                        else -> MaterialTheme.colorScheme.primary
                                     },
                                     modifier = Modifier.size(19.dp)
                                 )

@@ -94,6 +94,8 @@ import java.io.File
 fun NProtectionDashboardScreen(
     initialApkFile: File? = null,
     onBack: () -> Unit,
+    onOpenFolder: (String) -> Unit = {},
+    onOpenInNManager: (File) -> Unit = {},
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -109,9 +111,14 @@ fun NProtectionDashboardScreen(
     var history by remember { mutableStateOf<List<NProtectionHistoryRecord>>(emptyList()) }
     var buildState by remember { mutableStateOf<NProtectionBuildState?>(null) }
     var buildJob by remember { mutableStateOf<Job?>(null) }
+    var resultRecord by remember { mutableStateOf<NProtectionHistoryRecord?>(null) }
 
     BackHandler {
-        if (activeModule != null) activeModule = null else onBack()
+        when {
+            resultRecord != null -> resultRecord = null
+            activeModule != null -> activeModule = null
+            else -> onBack()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -169,10 +176,35 @@ fun NProtectionDashboardScreen(
                     if (rec.overallSuccess) "Protected & verified: ${rec.outputApkName}"
                     else "Completed with verification warnings.",
                 )
+                val prefs = context.getSharedPreferences("nprot_prefs", android.content.Context.MODE_PRIVATE)
+                val afterPref = prefs.getString("post_protection_action", PostProtectionActionPref.STAY_ON_RESULT.key)
+                when (afterPref) {
+                    PostProtectionActionPref.OPEN_FOLDER.key -> {
+                        val folder = rec.outputFolderPath.ifBlank { File(rec.outputApkPath).parent.orEmpty() }
+                        if (folder.isNotBlank()) onOpenFolder(folder) else resultRecord = rec
+                    }
+                    PostProtectionActionPref.OPEN_IN_N_MANAGER.key -> {
+                        val f = File(rec.outputApkPath)
+                        if (f.isFile) onOpenInNManager(f) else resultRecord = rec
+                    }
+                    else -> resultRecord = rec
+                }
             }.onFailure { err ->
                 onMessage("Build failed: ${err.message}")
             }
         }
+    }
+
+    val finishedRecord = resultRecord
+    if (finishedRecord != null) {
+        NProtectionResultScreen(
+            record = finishedRecord,
+            onBack = { resultRecord = null },
+            onOpenFolder = onOpenFolder,
+            onOpenInNManager = onOpenInNManager,
+            onMessage = onMessage,
+        )
+        return
     }
 
     val module = activeModule
@@ -411,12 +443,21 @@ fun NProtectionDashboardScreen(
                                     color = if (rec.overallSuccess) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text(
-                                        "${if (rec.overallSuccess) "VERIFIED" else "CHECK FAILED"} • ${rec.outputApkName} • Debug classes ${rec.originalDebugClasses}→${rec.protectedDebugClasses} • Sig=${rec.signatureSchemes}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (rec.overallSuccess) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.padding(10.dp),
-                                    )
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            "${if (rec.overallSuccess) "VERIFIED" else "CHECK FAILED"} • ${rec.outputApkName} • Sig=${rec.signatureSchemes}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (rec.overallSuccess) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                onClick = { resultRecord = rec },
+                                                modifier = Modifier.testTag("nprot_view_result_btn"),
+                                            ) {
+                                                Text("View Result & Actions")
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
