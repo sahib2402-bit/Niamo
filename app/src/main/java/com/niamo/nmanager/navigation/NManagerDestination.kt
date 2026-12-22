@@ -77,6 +77,11 @@ sealed interface ActiveViewer {
     // N Converter & N Sleep (Digital Wellbeing)
     data object NConverter : ActiveViewer
     data object NSleep : ActiveViewer
+
+    // Upgrade destinations: Multi-DEX 10-Action Hub, N Font Manager, Native Java Android Builder
+    data class MultiDexActions(val apkFile: File, val selectedDexNames: List<String>) : ActiveViewer
+    data object NFontManager : ActiveViewer
+    data object JavaAndroidBuilder : ActiveViewer
 }
 
 enum class ProtectionMode(val title: String, val subtitle: String) {

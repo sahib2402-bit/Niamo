@@ -358,11 +358,12 @@ object NManagerStorage {
 
     fun apkDir(context: Context): File = subdir(context, Subfolder.APK)
     fun extractedApkDir(context: Context): File = subdir(context, Subfolder.EXTRACTED_APK)
-    fun signedApkDir(context: Context): File = subdir(context, Subfolder.SIGNED_APK)
-    fun clonedApkDir(context: Context): File = subdir(context, Subfolder.CLONED_APK)
-    fun optimizedApkDir(context: Context): File = subdir(context, Subfolder.OPTIMIZED_APK)
-    fun protectedApkDir(context: Context): File = subdir(context, Subfolder.PROTECTED_APK)
-    fun editedApkDir(context: Context): File = subdir(context, Subfolder.EDITED_APK)
+    // All generated/modified APK outputs route to the unified Internal Storage/N Manager/APK/ folder.
+    fun signedApkDir(context: Context): File = subdir(context, Subfolder.APK)
+    fun clonedApkDir(context: Context): File = subdir(context, Subfolder.APK)
+    fun optimizedApkDir(context: Context): File = subdir(context, Subfolder.APK)
+    fun protectedApkDir(context: Context): File = subdir(context, Subfolder.APK)
+    fun editedApkDir(context: Context): File = subdir(context, Subfolder.APK)
     fun ocrExportsDir(context: Context): File = subdir(context, Subfolder.OCR_EXPORTS)
     fun webProjectsDir(context: Context): File = subdir(context, Subfolder.WEB_PROJECTS)
     fun backupsDir(context: Context): File = subdir(context, Subfolder.BACKUPS)

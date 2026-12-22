@@ -83,6 +83,7 @@ import java.util.Locale
 fun NBuilderScreen(
     onBack: () -> Unit,
     onOpenApkLocation: ((String) -> Unit)? = null,
+    onOpenJavaBuilder: (() -> Unit)? = null,
     onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -215,6 +216,34 @@ fun NBuilderScreen(
                     Icon(Icons.Filled.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Import ZIP")
+                }
+            }
+
+            if (onOpenJavaBuilder != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 8.dp)
+                        .clickable { onOpenJavaBuilder() }
+                        .testTag("nbuilder_open_java_builder_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Java Android Builder", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Native Java + XML Layout Preview + Gradle project studio (export ZIP)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        TextButton(onClick = { onOpenJavaBuilder() }) { Text("Open") }
+                    }
                 }
             }
 

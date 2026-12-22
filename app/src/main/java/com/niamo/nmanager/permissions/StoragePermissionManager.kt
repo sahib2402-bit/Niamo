@@ -14,7 +14,11 @@ data class PermissionStatusSnapshot(
     val hasAllFilesAccess: Boolean,
     val hasInstallPackagesPermission: Boolean,
     val requiresManageExternalStorageSetting: Boolean,
-    val legacyWriteGranted: Boolean
+    val legacyWriteGranted: Boolean,
+    val hasNotificationsPermission: Boolean = true,
+    val hasCameraPermission: Boolean = false,
+    val usesZeroPermissionPhotoPicker: Boolean = true,
+    val sdkInt: Int = Build.VERSION.SDK_INT
 )
 
 object StoragePermissionManager {
@@ -40,11 +44,29 @@ object StoragePermissionManager {
             Manifest.permission.WRITE_EXTERNAL_STORAGE
         ) == PackageManager.PERMISSION_GRANTED
 
+        val notificationsGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+        val cameraGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+
         return PermissionStatusSnapshot(
             hasAllFilesAccess = allFiles,
             hasInstallPackagesPermission = canInstall,
             requiresManageExternalStorageSetting = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
-            legacyWriteGranted = legacyGranted
+            legacyWriteGranted = legacyGranted,
+            hasNotificationsPermission = notificationsGranted,
+            hasCameraPermission = cameraGranted,
+            usesZeroPermissionPhotoPicker = true,
+            sdkInt = Build.VERSION.SDK_INT
         )
     }
 
@@ -79,5 +101,19 @@ object StoragePermissionManager {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
+    }
+
+    fun buildAppDetailsIntent(context: Context): Intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.parse("package:${context.packageName}")
+    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+    fun buildNotificationsIntent(context: Context): Intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    } else {
+        buildAppDetailsIntent(context)
     }
 }

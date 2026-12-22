@@ -149,6 +149,10 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
     private val _activeViewer = MutableStateFlow<ActiveViewer>(ActiveViewer.None)
     val activeViewer: StateFlow<ActiveViewer> = _activeViewer.asStateFlow()
 
+    private val _viewerBackStack = ArrayDeque<Pair<ActiveViewer, TopSection>>()
+    private val _backStackDepth = MutableStateFlow(0)
+    val backStackDepth: StateFlow<Int> = _backStackDepth.asStateFlow()
+
     private val _fileSubTab = MutableStateFlow(FileSubTab.BROWSE)
     val fileSubTab: StateFlow<FileSubTab> = _fileSubTab.asStateFlow()
 
@@ -318,11 +322,17 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun clearNavigationStack() {
+        _viewerBackStack.clear()
+        _backStackDepth.value = 0
+    }
+
     fun selectTopSection(section: TopSection) {
-        _topSection.value = section
         if (section != TopSection.WORKSPACE && _activeViewer.value !is ActiveViewer.None) {
+            clearNavigationStack()
             _activeViewer.value = ActiveViewer.None
         }
+        _topSection.value = section
     }
 
     fun setFileSubTab(tab: FileSubTab) {
@@ -330,6 +340,7 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun navigateToHomeDirectory() {
+        clearNavigationStack()
         _activeViewer.value = ActiveViewer.None
         _topSection.value = TopSection.FILES
         _fileSubTab.value = FileSubTab.BROWSE
@@ -339,6 +350,7 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
     fun navigateToInternalStorage() {
         val ext = android.os.Environment.getExternalStorageDirectory()
         val target = if (ext != null && ext.exists() && ext.canRead()) ext.absolutePath else fileRepo.appWorkspaceDir.absolutePath
+        clearNavigationStack()
         _activeViewer.value = ActiveViewer.None
         _topSection.value = TopSection.FILES
         _fileSubTab.value = FileSubTab.BROWSE
@@ -348,6 +360,7 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
     fun navigateToDownloads() {
         val dl = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
         val target = if (dl != null && dl.exists() && dl.canRead()) dl.absolutePath else fileRepo.appWorkspaceDir.absolutePath
+        clearNavigationStack()
         _activeViewer.value = ActiveViewer.None
         _topSection.value = TopSection.FILES
         _fileSubTab.value = FileSubTab.BROWSE
@@ -359,6 +372,7 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
 
     fun navigateToRootDirectory() {
         val target = if (File("/").canRead()) "/" else fileRepo.appWorkspaceDir.absolutePath
+        clearNavigationStack()
         _activeViewer.value = ActiveViewer.None
         _topSection.value = TopSection.FILES
         _fileSubTab.value = FileSubTab.BROWSE
@@ -366,6 +380,7 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun navigateToNManagerFolder() {
+        clearNavigationStack()
         _activeViewer.value = ActiveViewer.None
         _topSection.value = TopSection.FILES
         _fileSubTab.value = FileSubTab.BROWSE
@@ -1146,25 +1161,59 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
         openViewer(viewer)
     }
 
-    fun openViewer(viewer: ActiveViewer) {
+    fun openViewer(viewer: ActiveViewer, resetStack: Boolean = false) {
+        if (resetStack) {
+            clearNavigationStack()
+        } else {
+            val currentViewer = _activeViewer.value
+            val currentSection = _topSection.value
+            if (currentViewer != viewer) {
+                if (_viewerBackStack.size >= 24) _viewerBackStack.removeFirst()
+                _viewerBackStack.addLast(currentViewer to currentSection)
+                _backStackDepth.value = _viewerBackStack.size
+            }
+        }
         if (viewer is ActiveViewer.TextEditor && viewer.initialFile != null) {
-            openInTextEditor(viewer.initialFile)
+            loadFileIntoTextEditor(viewer.initialFile, null)
         }
         _activeViewer.value = viewer
         _topSection.value = TopSection.WORKSPACE
     }
 
     fun closeViewer() {
+        if (_viewerBackStack.isNotEmpty()) {
+            val (prevViewer, prevSection) = _viewerBackStack.removeLast()
+            _backStackDepth.value = _viewerBackStack.size
+            _activeViewer.value = prevViewer
+            _topSection.value = prevSection
+        } else {
+            _activeViewer.value = ActiveViewer.None
+            _topSection.value = TopSection.FILES
+        }
+    }
+
+    fun closeToRoot() {
+        clearNavigationStack()
         _activeViewer.value = ActiveViewer.None
         _topSection.value = TopSection.FILES
     }
 
     fun openInTextEditor(file: File, encoding: String? = null) {
+        val current = _activeViewer.value
+        if (current !is ActiveViewer.TextEditor) {
+            if (_viewerBackStack.size >= 24) _viewerBackStack.removeFirst()
+            _viewerBackStack.addLast(current to _topSection.value)
+            _backStackDepth.value = _viewerBackStack.size
+        }
+        loadFileIntoTextEditor(file, encoding)
+        _activeViewer.value = ActiveViewer.TextEditor(file)
+        _topSection.value = TopSection.WORKSPACE
+    }
+
+    private fun loadFileIntoTextEditor(file: File, encoding: String?) {
         val existing = _editorTabs.value.firstOrNull { it.filePath == file.absolutePath }
         if (existing != null) {
             _activeEditorTabId.value = existing.id
-            _activeViewer.value = ActiveViewer.TextEditor(file)
-            _topSection.value = TopSection.WORKSPACE
             return
         }
         viewModelScope.launch {
@@ -1172,8 +1221,6 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
                 .onSuccess { tab ->
                     _editorTabs.update { it + tab }
                     _activeEditorTabId.value = tab.id
-                    _activeViewer.value = ActiveViewer.TextEditor(file)
-                    _topSection.value = TopSection.WORKSPACE
                 }
                 .onFailure { err ->
                     showToast(err.message ?: "Unable to open text file")

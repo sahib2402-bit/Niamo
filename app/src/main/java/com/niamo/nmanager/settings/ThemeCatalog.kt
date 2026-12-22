@@ -136,7 +136,27 @@ object ThemeCatalog {
         // 31. Nordic Slate (Bonus)
         NManagerThemeDefinition("nordic_slate", "Nordic Slate", "Minimal", true, 0xFF88C0D0, 0xFF81A1C1, 0xFF2E3440, 0xFF3B4252, 0xFF434C5E, 0xFF343A46, 0xFF434C5E, 0xFFECEFF4, 0xFFD8DEE9, 0xFF5E6B82, 0xFF4C566A, 0xFF272C36),
         // 32. Forest Pine (Bonus)
-        NManagerThemeDefinition("forest_pine", "Forest Pine", "Nature", true, 0xFF4ADE80, 0xFF86EFAC, 0xFF0A160E, 0xFF112116, 0xFF193020, 0xFF0E1B12, 0xFF1D3825, 0xFFECFDF3, 0xFF95C4A5, 0xFF2A5437, 0xFF1D3B26, 0xFF070F0A)
+        NManagerThemeDefinition("forest_pine", "Forest Pine", "Nature", true, 0xFF4ADE80, 0xFF86EFAC, 0xFF0A160E, 0xFF112116, 0xFF193020, 0xFF0E1B12, 0xFF1D3825, 0xFFECFDF3, 0xFF95C4A5, 0xFF2A5437, 0xFF1D3B26, 0xFF070F0A),
+        // 33. Pearl Violet (New)
+        NManagerThemeDefinition("pearl_violet", "Pearl Violet", "Light", false, 0xFF6D28D9, 0xFF8B5CF6, 0xFFFAF9FF, 0xFFFFFFFF, 0xFFF3EEFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF1A1429, 0xFF5D5278, 0xFFD9CCF5, 0xFFECE6FC, 0xFFF6F3FF),
+        // 34. Electric Indigo (New)
+        NManagerThemeDefinition("electric_indigo", "Electric Indigo", "Vibrant", true, 0xFF6366F1, 0xFF818CF8, 0xFF090B1A, 0xFF11142B, 0xFF1B1F40, 0xFF0D1023, 0xFF1E2347, 0xFFEEF0FF, 0xFFA2AAF0, 0xFF363E7A, 0xFF232954, 0xFF060814),
+        // 35. Quartz Rose (New)
+        NManagerThemeDefinition("quartz_rose", "Quartz Rose", "Light", false, 0xFFBE185D, 0xFF7C3AED, 0xFFFFF8FA, 0xFFFFFFFF, 0xFFFDF0F5, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF2D1220, 0xFF7A4B63, 0xFFF2D0E0, 0xFFF8E3EC, 0xFFFFF5F8),
+        // 36. Velvet Plum (New)
+        NManagerThemeDefinition("velvet_plum", "Velvet Plum", "Luxury", true, 0xFFD946EF, 0xFFA855F7, 0xFF130916, 0xFF1E0F23, 0xFF2B1733, 0xFF190C1E, 0xFF2F1938, 0xFFFAE8FF, 0xFFD3A4E0, 0xFF5B2D6E, 0xFF3E1E4D, 0xFF0D0610),
+        // 37. Glacier Mint (New)
+        NManagerThemeDefinition("glacier_mint", "Glacier Mint", "Light", false, 0xFF0D9488, 0xFF14B8A6, 0xFFF2FBF9, 0xFFFFFFFF, 0xFFE3F5F2, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF0E2926, 0xFF426E69, 0xFFB8DED8, 0xFFD4ECE8, 0xFFEEF8F6),
+        // 38. Solar Flare (New)
+        NManagerThemeDefinition("solar_flare", "Solar Flare", "Vibrant", true, 0xFFF97316, 0xFFFBBF24, 0xFF140C06, 0xFF1F130A, 0xFF2D1C0F, 0xFF1A1008, 0xFF332012, 0xFFFFF4EA, 0xFFD9B290, 0xFF663D1C, 0xFF452912, 0xFF0E0804),
+        // 39. Frost Graphite (New)
+        NManagerThemeDefinition("frost_graphite", "Frost Graphite", "Modern", true, 0xFFA5B4FC, 0xFF67E8F9, 0xFF101318, 0xFF181C24, 0xFF232833, 0xFF14171F, 0xFF262C38, 0xFFEFF3FA, 0xFF9EA9BC, 0xFF3E4759, 0xFF2B3240, 0xFF0B0D12),
+        // 40. Paper Ivory (New)
+        NManagerThemeDefinition("paper_ivory", "Paper Ivory", "Light", false, 0xFF5B21B6, 0xFF7C3AED, 0xFFFBF9F5, 0xFFFFFFFF, 0xFFF2EFE9, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF1F1B18, 0xFF665E57, 0xFFDED6CC, 0xFFECE6DF, 0xFFF7F4EF),
+        // 41. Cyber Aqua (New)
+        NManagerThemeDefinition("cyber_aqua", "Cyber Aqua", "Dark", true, 0xFF22D3EE, 0xFFA855F7, 0xFF041016, 0xFF081B24, 0xFF0E2936, 0xFF06151C, 0xFF113140, 0xFFE4FAFF, 0xFF83C0CE, 0xFF1E576B, 0xFF133B4A, 0xFF020B0F),
+        // 42. Ultraviolet Core (New)
+        NManagerThemeDefinition("ultraviolet_core", "Ultraviolet Core", "Vibrant", true, 0xFF9333EA, 0xFF38BDF8, 0xFF0A0618, 0xFF130B29, 0xFF1E123D, 0xFF0F0921, 0xFF221445, 0xFFF5EEFF, 0xFFB8A2DB, 0xFF472B80, 0xFF301C59, 0xFF060410)
     )
 
     fun resolveTheme(

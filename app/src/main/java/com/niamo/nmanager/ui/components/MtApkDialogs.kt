@@ -38,6 +38,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -389,10 +390,18 @@ fun MtFunctionMenuDialog(
     var showCloneDialog by remember { mutableStateOf(false) }
     var showNativeCloneDialog by remember { mutableStateOf(false) }
     var showHashDialog by remember { mutableStateOf(false) }
+    var showNApkEditorChooser by remember { mutableStateOf(false) }
+    var showCompatReport by remember { mutableStateOf(false) }
+    var compatReportText by remember { mutableStateOf<String?>(null) }
+    var showExtractApkDialog by remember { mutableStateOf(false) }
     var hashResult by remember { mutableStateOf<FileChecksums?>(null) }
     var optimizing by remember { mutableStateOf(false) }
 
     val items = listOf(
+        "N APK Editor" to {
+            showNApkEditorChooser = true
+            Unit
+        },
         "Sign APK" to {
             onDismiss(); onCloseParent()
             viewModel.openViewer(ActiveViewer.ApkSignerTool(apkFile))
@@ -404,6 +413,41 @@ fun MtFunctionMenuDialog(
         "Optimize APK" to {
             onDismiss(); onCloseParent()
             viewModel.openViewer(ActiveViewer.OptimizeApkTool(apkFile))
+        },
+        "APK Analyzer" to {
+            onDismiss(); onCloseParent()
+            viewModel.openViewer(ActiveViewer.ApkInspector(apkFile, initialTab = 0))
+        },
+        "Signature Manager" to {
+            onDismiss(); onCloseParent()
+            viewModel.openViewer(ActiveViewer.SignatureVerificationManager(apkFile))
+        },
+        "Extract APK" to {
+            showExtractApkDialog = true
+            Unit
+        },
+        "APK Compatibility Checker" to {
+            showCompatReport = true
+            compatReportText = null
+            scope.launch {
+                val summary = withContext(Dispatchers.IO) {
+                    val startup = com.niamo.nmanager.apk.ApkStartupValidator.validate(apkFile)
+                    val abi = com.niamo.nmanager.apk.AbiCompatibilityAnalyzer.analyzeApk(apkFile)
+                    buildString {
+                        appendLine("Startup Integrity: ${startup.summaryLine()}")
+                        startup.checks.forEach { c ->
+                            appendLine("  [${c.severity}] ${c.title}: ${c.detail}")
+                        }
+                        appendLine()
+                        appendLine("ABI / Native Libs: ${abi.summaryLine()}")
+                        if (abi.apkAbis.isNotEmpty()) appendLine("  APK ABIs: ${abi.apkAbis.joinToString()}")
+                        if (abi.matchingAbis.isNotEmpty()) appendLine("  Matching Device ABIs: ${abi.matchingAbis.joinToString()}")
+                        appendLine("  resources.arsc aligned: ${if (startup.arscAligned) "Yes" else "No"}")
+                    }
+                }
+                compatReportText = summary
+            }
+            Unit
         },
         "Signature Information" to {
             onDismiss(); onCloseParent()
@@ -610,6 +654,69 @@ fun MtFunctionMenuDialog(
             confirmButton = {
                 TextButton(onClick = { showHashDialog = false }) { Text("Close") }
             }
+        )
+    }
+
+    if (showNApkEditorChooser) {
+        AlertDialog(
+            onDismissRequest = { showNApkEditorChooser = false },
+            title = { Text("N APK Editor") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Choose how to open N APK Editor:", style = MaterialTheme.typography.bodySmall)
+                    Button(
+                        onClick = {
+                            showNApkEditorChooser = false; onDismiss(); onCloseParent()
+                            viewModel.openViewer(ActiveViewer.NApkEditor(apkFile))
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("n_apk_editor_modify_this")
+                    ) { Text("Modify This App") }
+                    OutlinedButton(
+                        onClick = {
+                            showNApkEditorChooser = false; onDismiss(); onCloseParent()
+                            viewModel.openViewer(ActiveViewer.InstalledApps)
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("n_apk_editor_choose_installed")
+                    ) { Text("Choose From Installed Apps") }
+                    OutlinedButton(
+                        onClick = {
+                            showNApkEditorChooser = false; onDismiss(); onCloseParent()
+                            viewModel.openViewer(ActiveViewer.NApkEditor())
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("n_apk_editor_choose_file")
+                    ) { Text("Choose APK From File") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showNApkEditorChooser = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showCompatReport) {
+        AlertDialog(
+            onDismissRequest = { showCompatReport = false },
+            title = { Text("APK Compatibility Report") },
+            text = {
+                val txt = compatReportText
+                if (txt == null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text("Checking startup components, DEX, ARSC & native ABIs...")
+                    }
+                } else {
+                    Text(txt, style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showCompatReport = false }) { Text("Close") } }
+        )
+    }
+
+    if (showExtractApkDialog) {
+        MtExtractApkDialog(
+            apkFile = apkFile,
+            report = report,
+            installedInfo = installedApp,
+            viewModel = viewModel,
+            onDismiss = { showExtractApkDialog = false }
         )
     }
 }

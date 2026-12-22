@@ -81,7 +81,17 @@ enum class ProgressbarAnimationStyle(val label: String) {
     PULSE("Pulse"),
     SPIN("Spin"),
     WAVE("Wave"),
-    LINEAR("Linear")
+    LINEAR("Linear"),
+    RIPPLE("Ripple"),
+    AURORA("Aurora"),
+    NEON_FLOW("Neon Flow"),
+    RAINBOW_SWEEP("Rainbow Sweep"),
+    LIQUID_GLOW("Liquid Glow"),
+    PLASMA("Plasma"),
+    BREATHING_GLOW("Breathing Glow"),
+    SPECTRUM("Spectrum"),
+    ENERGY_PULSE("Energy Pulse"),
+    GRADIENT_FLOW("Gradient Flow")
 }
 
 enum class LauncherIconBgStyle(val label: String) {
@@ -207,7 +217,13 @@ data class NManagerSettings(
     val fpsPixelFrame: Boolean = true,
     val fpsPositionPreset: String = "TOP_RIGHT",
     val fpsHideDuringBuild: Boolean = false,
-    val fpsSelectedScreensCsv: String = ""
+    val fpsSelectedScreensCsv: String = "",
+    // Animation Bar Customization & N Font
+    val animationSpeed: Float = 1.0f,
+    val animationIntensity: Float = 0.85f,
+    val animationColorHex: Long = 0xFF7C3AED,
+    val selectedFontId: String = "system_default",
+    val customFontPath: String = ""
 )
 
 class SettingsPreferencesRepository(private val context: Context) {
@@ -296,6 +312,11 @@ class SettingsPreferencesRepository(private val context: Context) {
         val FPS_POS_PRESET = stringPreferencesKey("fps_position_preset")
         val FPS_HIDE_BUILD = booleanPreferencesKey("fps_hide_during_build")
         val FPS_SCREENS_CSV = stringPreferencesKey("fps_selected_screens_csv")
+        val ANIM_SPEED = floatPreferencesKey("animation_speed")
+        val ANIM_INTENSITY = floatPreferencesKey("animation_intensity")
+        val ANIM_COLOR_HEX = longPreferencesKey("animation_color_hex")
+        val SELECTED_FONT_ID = stringPreferencesKey("selected_font_id")
+        val CUSTOM_FONT_PATH = stringPreferencesKey("custom_font_path")
     }
 
     private fun decodeFrom(prefs: Preferences): NManagerSettings {
@@ -384,7 +405,12 @@ class SettingsPreferencesRepository(private val context: Context) {
             fpsPixelFrame = prefs[Keys.FPS_PIXEL_FRAME] ?: default.fpsPixelFrame,
             fpsPositionPreset = prefs[Keys.FPS_POS_PRESET] ?: default.fpsPositionPreset,
             fpsHideDuringBuild = prefs[Keys.FPS_HIDE_BUILD] ?: default.fpsHideDuringBuild,
-            fpsSelectedScreensCsv = prefs[Keys.FPS_SCREENS_CSV] ?: default.fpsSelectedScreensCsv
+            fpsSelectedScreensCsv = prefs[Keys.FPS_SCREENS_CSV] ?: default.fpsSelectedScreensCsv,
+            animationSpeed = (prefs[Keys.ANIM_SPEED] ?: default.animationSpeed).coerceIn(0.3f, 3.0f),
+            animationIntensity = (prefs[Keys.ANIM_INTENSITY] ?: default.animationIntensity).coerceIn(0.1f, 1.0f),
+            animationColorHex = prefs[Keys.ANIM_COLOR_HEX] ?: default.animationColorHex,
+            selectedFontId = prefs[Keys.SELECTED_FONT_ID] ?: default.selectedFontId,
+            customFontPath = prefs[Keys.CUSTOM_FONT_PATH] ?: default.customFontPath
         )
     }
 
@@ -477,6 +503,11 @@ class SettingsPreferencesRepository(private val context: Context) {
             prefs[Keys.FPS_POS_PRESET] = next.fpsPositionPreset
             prefs[Keys.FPS_HIDE_BUILD] = next.fpsHideDuringBuild
             prefs[Keys.FPS_SCREENS_CSV] = next.fpsSelectedScreensCsv
+            prefs[Keys.ANIM_SPEED] = next.animationSpeed.coerceIn(0.3f, 3.0f)
+            prefs[Keys.ANIM_INTENSITY] = next.animationIntensity.coerceIn(0.1f, 1.0f)
+            prefs[Keys.ANIM_COLOR_HEX] = next.animationColorHex
+            prefs[Keys.SELECTED_FONT_ID] = next.selectedFontId
+            prefs[Keys.CUSTOM_FONT_PATH] = next.customFontPath
         }
     }
 

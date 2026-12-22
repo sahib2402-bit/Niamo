@@ -497,7 +497,7 @@ fun FileManagerScreen(viewModel: NManagerViewModel) {
             onConfirm = { chosenDexList ->
                 val targetApk = prompt.apkFile
                 multiDexPrompt = null
-                viewModel.openViewer(ActiveViewer.DexAnalyzer(targetApk, initialDexNames = chosenDexList))
+                viewModel.openViewer(ActiveViewer.MultiDexActions(targetApk, chosenDexList))
             }
         )
     }

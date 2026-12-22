@@ -443,11 +443,47 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                 HorizontalDivider()
                 SettingsNavRow(
                     icon = Icons.Default.Tune,
-                    title = "Progressbar Animation",
-                    subtitle = progAnimLabel,
+                    title = "Animation Bar (14 Effects)",
+                    subtitle = "$progAnimLabel • Speed ${"%.1f".format(settings.animationSpeed)}x",
                     testTag = "settings_adv_progressbar_anim",
                     onClick = { showProgressAnimDialog = true }
                 )
+                HorizontalDivider()
+                SettingsNavRow(
+                    icon = Icons.Default.Description,
+                    title = "N Font (${com.niamo.nmanager.settings.NFontCatalog.allFonts.size} Styles)",
+                    subtitle = com.niamo.nmanager.settings.NFontCatalog.allFonts.firstOrNull { it.id == settings.selectedFontId }?.name
+                        ?: if (settings.selectedFontId == com.niamo.nmanager.settings.NFontCatalog.CUSTOM_IMPORTED_ID) "Custom Imported Font"
+                        else "System Default",
+                    testTag = "settings_n_font",
+                    onClick = { viewModel.openViewer(ActiveViewer.NFontManager) }
+                )
+            }
+        }
+
+        // 2c. LANGUAGE
+        item {
+            SettingsCard(title = "Language (${com.niamo.nmanager.settings.NLocalization.supportedLanguages.size} Languages)", icon = Icons.Default.Info) {
+                Text(
+                    "Full core UI translations active below. Arabic automatically switches layout to RTL.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    com.niamo.nmanager.settings.NLocalization.supportedLanguages.forEach { lang ->
+                        FilterChip(
+                            selected = settings.languageCode == lang.code,
+                            onClick = {
+                                scope.launch {
+                                    viewModel.settingsRepo.update { it.copy(languageCode = lang.code) }
+                                    viewModel.showToast("Language: ${lang.englishName}")
+                                }
+                            },
+                            label = { Text("${lang.nativeName} (${lang.code.uppercase()})") },
+                            modifier = Modifier.testTag("settings_lang_${lang.code}")
+                        )
+                    }
+                }
             }
         }
 
@@ -685,9 +721,18 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
             SettingsCard(title = "Advanced", icon = Icons.Default.Tune) {
                 Text("All Files Access: ${if (perms.hasAllFilesAccess) "Granted" else "Not granted"}", style = MaterialTheme.typography.bodySmall)
                 Text("Install Packages: ${if (perms.hasInstallPackagesPermission) "Allowed" else "Prompt on install"}", style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Notifications (API ${perms.sdkInt}): ${if (perms.hasNotificationsPermission) "Granted" else "Not granted"}", style = MaterialTheme.typography.bodySmall)
+                Text("Camera Access: ${if (perms.hasCameraPermission) "Granted" else "Not granted (requested only when needed)"}", style = MaterialTheme.typography.bodySmall)
+                Text("Photo/Media Picker: Zero-permission Android Photo Picker", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { context.startActivity(StoragePermissionManager.buildAllFilesAccessIntent(context)) }) {
-                        Text("Storage Permissions")
+                        Text("Storage")
+                    }
+                    OutlinedButton(onClick = { context.startActivity(StoragePermissionManager.buildNotificationsIntent(context)) }) {
+                        Text("Notifications")
+                    }
+                    OutlinedButton(onClick = { context.startActivity(StoragePermissionManager.buildAppDetailsIntent(context)) }) {
+                        Text("App Info")
                     }
                     OutlinedButton(onClick = { safLauncher.launch(null) }) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1309,12 +1354,22 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
     if (showProgressAnimDialog) {
         ProgressbarAnimationDialog(
             currentStyleName = settings.progressbarAnimationStyle,
+            currentSpeed = settings.animationSpeed,
+            currentIntensity = settings.animationIntensity,
+            currentColorHex = settings.animationColorHex,
             onDismiss = { showProgressAnimDialog = false },
-            onSelect = { styleName ->
+            onSelect = { styleName, speed, intensity, colorHex ->
                 showProgressAnimDialog = false
                 scope.launch {
-                    viewModel.settingsRepo.update { it.copy(progressbarAnimationStyle = styleName) }
-                    viewModel.showToast("Progressbar animation updated")
+                    viewModel.settingsRepo.update {
+                        it.copy(
+                            progressbarAnimationStyle = styleName,
+                            animationSpeed = speed,
+                            animationIntensity = intensity,
+                            animationColorHex = colorHex
+                        )
+                    }
+                    viewModel.showToast("Animation bar updated")
                 }
             }
         )

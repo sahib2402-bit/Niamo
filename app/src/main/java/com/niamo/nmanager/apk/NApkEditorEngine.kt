@@ -1061,7 +1061,22 @@ object NApkEditorEngine {
             )
         }
 
-        // 7. Signature
+        // 7. Startup & Splash Screen Validation
+        val startupReport = ApkStartupValidator.validate(outputApk, sourceApk)
+        val startupFails = startupReport.checks.filter { it.severity == StartupCheckSeverity.FAIL }
+        checks += NApkVerificationItem(
+            field = "Startup Integrity",
+            status = when {
+                startupFails.isNotEmpty() -> VerificationStatus.FAIL
+                startupReport.signatureBoundHints.isNotEmpty() -> VerificationStatus.WARN
+                else -> VerificationStatus.PASS
+            },
+            expected = "App/Launcher/Providers/DEX/ARSC valid",
+            actual = startupReport.summaryLine(),
+            detail = (startupFails.map { "${it.title}: ${it.detail}" } + startupReport.signatureBoundHints).joinToString(" | ").ifBlank { null }
+        )
+
+        // 8. Signature
         if (options.autoSign) {
             val schemes = signatureReport?.let { sig ->
                 buildList {

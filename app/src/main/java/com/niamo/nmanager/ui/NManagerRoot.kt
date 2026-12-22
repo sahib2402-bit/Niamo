@@ -170,6 +170,9 @@ import com.niamo.nmanager.ui.screens.NSleepScreen
 import com.niamo.nmanager.ui.screens.PerformanceDiagnosticsScreen
 import com.niamo.nmanager.ui.screens.ShowFpsSettingsScreen
 import com.niamo.nmanager.ui.screens.SignatureVerificationManagerScreen
+import com.niamo.nmanager.ui.screens.MultiDexActionScreen
+import com.niamo.nmanager.ui.screens.NFontManagerScreen
+import com.niamo.nmanager.ui.screens.JavaBuilderProjectScreen
 import com.niamo.nmanager.ui.components.PremiumAboutDialog
 import com.niamo.nmanager.filesystem.NManagerStorage
 import androidx.compose.material.icons.filled.Warning
@@ -342,6 +345,9 @@ fun NManagerRoot(
             is ActiveViewer.NGamesHub -> "N Games"
             is ActiveViewer.NConverter -> "N Converter"
             is ActiveViewer.NSleep -> "N Sleep"
+            is ActiveViewer.MultiDexActions -> "Multi-DEX Actions"
+            is ActiveViewer.NFontManager -> "N Font"
+            is ActiveViewer.JavaAndroidBuilder -> "Java Builder"
             else -> activeViewer::class.simpleName ?: topSection.label
         }
     }
@@ -350,14 +356,25 @@ fun NManagerRoot(
         PerformanceMonitor.onScreenChanged(currentScreenName)
     }
 
+    val activeCustomFontFamily = remember(settings.selectedFontId, settings.customFontPath) {
+        com.niamo.nmanager.settings.NFontCatalog.resolveFontFamily(settings.selectedFontId, settings.customFontPath)
+    }
+    val activeLayoutDirection = remember(settings.languageCode) {
+        com.niamo.nmanager.settings.NLocalization.layoutDirectionFor(settings.languageCode)
+    }
+
     NManagerTheme(
         themeMode = settings.themeMode,
         accentPreset = settings.accentPreset,
         selectedThemeId = settings.selectedThemeId,
         customAccentHex = settings.customAccentHex,
-        customThemes = settings.customThemes
+        customThemes = settings.customThemes,
+        customFontFamily = activeCustomFontFamily
     ) {
-        CompositionLocalProvider(LocalReduceAnimations provides reducedMotion) {
+        CompositionLocalProvider(
+            LocalReduceAnimations provides reducedMotion,
+            androidx.compose.ui.platform.LocalLayoutDirection provides activeLayoutDirection
+        ) {
         Box(modifier = Modifier.fillMaxSize()) {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -1075,6 +1092,7 @@ fun NManagerRoot(
                                     viewModel.closeViewer()
                                     viewModel.navigateTo(activePane, folderPath, isSaf = false)
                                 },
+                                onOpenJavaBuilder = { viewModel.openViewer(ActiveViewer.JavaAndroidBuilder) },
                                 onMessage = { viewModel.showToast(it) }
                             )
                             is ActiveViewer.ShowFps -> ShowFpsSettingsScreen(
@@ -1089,6 +1107,13 @@ fun NManagerRoot(
                                 onBack = { viewModel.closeViewer() },
                                 onMessage = { viewModel.showToast(it) }
                             )
+                            is ActiveViewer.MultiDexActions -> MultiDexActionScreen(
+                                apkFile = viewer.apkFile,
+                                selectedDexNames = viewer.selectedDexNames,
+                                viewModel = viewModel
+                            )
+                            is ActiveViewer.NFontManager -> NFontManagerScreen(viewModel)
+                            is ActiveViewer.JavaAndroidBuilder -> JavaBuilderProjectScreen(viewModel)
                         }
                         }
                     }

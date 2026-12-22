@@ -139,7 +139,18 @@ object LauncherIconCatalog {
             aliasClassName = "com.example.LauncherPremium",
             accentHex = 0xFF60A5FA,
             splashBgHex = 0xFF071127
-        )
+        ),
+        // 10 additional White & Violet / Studio brand logos for splash & in-app branding
+        AppLogoDesign("violet_core", "Violet Core", "Studio Light", "Clean white canvas with electric violet monogram core.", R.drawable.img_logo_minimal_1797613245197, "com.example.LauncherDefault", 0xFF7C3AED, 0xFFF8F6FF),
+        AppLogoDesign("aurora_prism", "Aurora Prism", "Luminous", "Teal-to-violet aurora refraction crest.", R.drawable.img_logo_crystal_1797613247056, "com.example.LauncherCrystal", 0xFF2DD4BF, 0xFF06161C),
+        AppLogoDesign("plasma_pulse", "Plasma Pulse", "Energy", "High-contrast magenta plasma wave monogram.", R.drawable.img_logo_neon_1797613248867, "com.example.LauncherNeon", 0xFFD946EF, 0xFF14071F),
+        AppLogoDesign("obsidian_violet", "Obsidian Violet", "Pro Dark", "Matte obsidian badge accented with ultraviolet glow.", R.drawable.img_logo_amoled_1797613272677, "com.example.LauncherAmoled", 0xFFA855F7, 0xFF090612),
+        AppLogoDesign("royal_crest", "Royal Crest", "Sculpted", "Deep royal indigo layered N emblem.", R.drawable.img_logo_3d_1797613272968, "com.example.Launcher3D", 0xFF6366F1, 0xFF0C0F24),
+        AppLogoDesign("pearl_glass", "Pearl Glass", "Frosted Light", "Soft frosted glass monogram on crisp pearl white.", R.drawable.img_logo_glass_1797613247832, "com.example.LauncherGlass", 0xFF8B5CF6, 0xFFFAF9FF),
+        AppLogoDesign("sunset_ember", "Sunset Ember", "Warm Fluid", "Amber and coral gradient emblem with soft bevel.", R.drawable.img_logo_gradient_1797613271930, "com.example.LauncherGradient", 0xFFFB923C, 0xFF1C0E07),
+        AppLogoDesign("cyber_matrix", "Cyber Matrix", "Circuit", "Emerald matrix traces on pitch carbon.", R.drawable.img_logo_cyberpunk_1797613302119, "com.example.LauncherCyberpunk", 0xFF10B981, 0xFF04140D),
+        AppLogoDesign("brushed_silver", "Brushed Silver", "Precision", "Anodized silver metallic N emblem.", R.drawable.img_logo_titanium_1797613273426, "com.example.LauncherTitanium", 0xFFE2E8F0, 0xFF151921),
+        AppLogoDesign("champagne_gold", "Champagne Gold", "Executive", "Warm champagne gold geometric crest.", R.drawable.img_logo_gold_1797613298937, "com.example.LauncherGold", 0xFFFACC15, 0xFF120F07)
     )
 
     const val DEFAULT_ALIAS_CLASS = "com.example.LauncherDefault"
@@ -163,7 +174,7 @@ object LauncherIconCatalog {
                 ?: throw IllegalArgumentException("Unknown logo design: $logoId")
         }
 
-        val allAliases = listOf(DEFAULT_ALIAS_CLASS) + logos.map { it.aliasClassName }
+        val allAliases = (listOf(DEFAULT_ALIAS_CLASS) + logos.map { it.aliasClassName }).distinct()
         // Enable target first to avoid temporarily hiding all launcher icons
         pm.setComponentEnabledSetting(
             ComponentName(context, targetAlias),
