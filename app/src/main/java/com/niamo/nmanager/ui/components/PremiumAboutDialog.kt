@@ -4,21 +4,25 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,11 +33,15 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,11 +61,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.niamo.nmanager.vip.VipManager
+import com.niamo.nmanager.vip.VipMembershipState
+import com.niamo.nmanager.vip.VipStatus
 
 data class InstalledAppVersionInfo(
     val versionName: String,
@@ -68,11 +79,19 @@ data class InstalledAppVersionInfo(
 enum class LocalMembershipStatus(val label: String, val detail: String) {
     FREE_USER(
         label = "Free User",
-        detail = "No paid entitlement or remote subscription is verified in this offline build."
+        detail = "Using N Manager Free. Core tools are unlocked; activate VIP to unlock premium editors, customization & entertainment."
+    ),
+    VIP_ACTIVE(
+        label = "VIP Active",
+        detail = "Verified N Manager VIP membership is active on this device. Thank you for supporting N Manager!"
+    ),
+    VIP_EXPIRED(
+        label = "VIP Expired",
+        detail = "Your previous VIP membership has expired. Renew with the owner to unlock VIP features again."
     ),
     NOT_VERIFIED(
-        label = "Not Verified",
-        detail = "Local membership verification is unavailable offline."
+        label = "Activation Required",
+        detail = "Stored membership could not be verified. Please activate with a valid owner-issued code."
     ),
 }
 
@@ -83,7 +102,7 @@ object NManagerAboutMetadata {
     const val DESCRIPTION =
         "Native dual-pane Android File Manager, DEX/Smali & Manifest Toolkit, N APK Editor, N Builder, Offline OCR, N Protection Engine, N Converter, and N Sleep Digital Wellbeing."
 
-    // Intentionally blank configurable fields — never invent fake contact emails or URLs.
+    // Intentionally blank configurable fields — never invent fake contact emails or websites.
     const val CONFIGURED_SUPPORT_EMAIL = ""
     const val CONFIGURED_WEBSITE_URL = ""
 
@@ -117,20 +136,45 @@ object NManagerAboutMetadata {
     }
 
     fun resolveMembershipStatus(hasVerifiedLocalEntitlement: Boolean = false): LocalMembershipStatus {
-        return if (hasVerifiedLocalEntitlement) LocalMembershipStatus.FREE_USER else LocalMembershipStatus.FREE_USER
+        return if (hasVerifiedLocalEntitlement) LocalMembershipStatus.VIP_ACTIVE else LocalMembershipStatus.FREE_USER
+    }
+
+    fun resolveMembershipStatus(vipStatus: VipStatus): LocalMembershipStatus {
+        return when (vipStatus.state) {
+            VipMembershipState.VIP_ACTIVE -> if (VipManager.isVipActiveNow(vipStatus)) {
+                LocalMembershipStatus.VIP_ACTIVE
+            } else {
+                LocalMembershipStatus.VIP_EXPIRED
+            }
+            VipMembershipState.VIP_EXPIRED -> LocalMembershipStatus.VIP_EXPIRED
+            VipMembershipState.ACTIVATION_REQUIRED -> LocalMembershipStatus.NOT_VERIFIED
+            VipMembershipState.FREE -> LocalMembershipStatus.FREE_USER
+        }
     }
 }
+
+private val AboutBgCharcoal = Color(0xFF14121C)
+private val AboutHeaderCharcoal = Color(0xFF1B1726)
+private val AboutCardSurface = Color(0xFF1E1A2B)
+private val AboutBorderSubtle = Color(0xFF332C4A)
+private val AboutVioletAccent = Color(0xFF8B5CF6)
+private val AboutVioletSoft = Color(0xFFC4B5FD)
+private val AboutSilver = Color(0xFFA7A3B8)
+private val AboutOffWhite = Color(0xFFF5F3FF)
 
 @Composable
 fun PremiumAboutDialog(
     profileName: String,
     profileLogoPath: String,
     selectedLogoId: String,
+    vipStatus: VipStatus = VipManager.status.value,
+    onOpenUrlFallback: (String) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val versionInfo = remember(context) { NManagerAboutMetadata.readInstalledVersion(context) }
-    val membership = remember { NManagerAboutMetadata.resolveMembershipStatus() }
+    val membership = remember(vipStatus) { NManagerAboutMetadata.resolveMembershipStatus(vipStatus) }
+    val isVip = membership == LocalMembershipStatus.VIP_ACTIVE
 
     var aboutExpanded by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
@@ -138,33 +182,41 @@ fun PremiumAboutDialog(
 
     val animAlpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 200),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "about_alpha",
     )
     val animScale by animateFloatAsState(
-        targetValue = if (visible) 1f else 0.92f,
-        animationSpec = tween(durationMillis = 220),
+        targetValue = if (visible) 1f else 0.94f,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "about_scale",
     )
 
-    val gradientColors = listOf(
-        MaterialTheme.colorScheme.primary,
-        MaterialTheme.colorScheme.tertiary.takeIf { it != Color.Unspecified }
-            ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-    )
+    val deviceModel = remember {
+        val mfg = Build.MANUFACTURER.orEmpty().trim()
+        val model = Build.MODEL.orEmpty().trim()
+        listOf(mfg, model).filter { it.isNotEmpty() }.joinToString(" ").ifBlank { "Android Device" }
+    }
+    val primaryAbi = remember {
+        Build.SUPPORTED_ABIS.firstOrNull().orEmpty().ifBlank { "unknown" }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false
+        ),
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
-            shadowElevation = 12.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(22.dp),
+            color = AboutBgCharcoal,
+            tonalElevation = 0.dp,
+            shadowElevation = 16.dp,
+            border = BorderStroke(1.dp, if (isVip) AboutVioletAccent.copy(alpha = 0.55f) else AboutBorderSubtle),
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 420.dp)
                 .padding(horizontal = 24.dp)
                 .alpha(animAlpha)
                 .scale(animScale)
@@ -175,12 +227,19 @@ fun PremiumAboutDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
             ) {
-                // Violet gradient header
+                // Deep charcoal & soft White/Violet header (no bright blue/green gradient)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Brush.linearGradient(gradientColors))
-                        .padding(horizontal = 18.dp, vertical = 20.dp),
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    AboutHeaderCharcoal,
+                                    AboutBgCharcoal
+                                )
+                            )
+                        )
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
                 ) {
                     IconButton(
                         onClick = onDismiss,
@@ -191,20 +250,23 @@ fun PremiumAboutDialog(
                         Icon(
                             Icons.Filled.Close,
                             contentDescription = "Close About dialog",
-                            tint = MaterialTheme.colorScheme.onPrimary,
+                            tint = AboutSilver,
                         )
                     }
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = 40.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(72.dp)
+                                .size(60.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f))
+                                .background(AboutVioletAccent.copy(alpha = 0.16f))
+                                .border(1.dp, AboutVioletSoft.copy(alpha = 0.35f), CircleShape)
                                 .padding(3.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -212,81 +274,96 @@ fun PremiumAboutDialog(
                                 profileLogoPath = profileLogoPath,
                                 fallbackLogoId = selectedLogoId,
                                 contentDescription = "N Manager Logo",
-                                modifier = Modifier.size(66.dp),
+                                modifier = Modifier.size(54.dp),
                             )
                         }
-                        Text(
-                            text = NManagerAboutMetadata.APP_DISPLAY_NAME,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                        Text(
-                            text = "v${versionInfo.versionName} (Build ${versionInfo.versionCode})",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
-                            modifier = Modifier.testTag("about_version_text"),
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f),
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Text(
+                                text = NManagerAboutMetadata.APP_DISPLAY_NAME,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = AboutOffWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "v${versionInfo.versionName} (Build ${versionInfo.versionCode})",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AboutSilver,
+                                modifier = Modifier.testTag("about_version_text"),
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (isVip) AboutVioletAccent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isVip) AboutVioletSoft.copy(alpha = 0.5f) else AboutBorderSubtle
+                                ),
                             ) {
-                                Icon(
-                                    Icons.Filled.VerifiedUser,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = membership.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.testTag("about_membership_badge"),
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (isVip) Icons.Filled.Verified else Icons.Filled.VerifiedUser,
+                                        contentDescription = null,
+                                        tint = if (isVip) AboutVioletSoft else AboutSilver,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = membership.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isVip) AboutOffWhite else AboutSilver,
+                                        modifier = Modifier.testTag("about_membership_badge"),
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // Body section (follows active light/dark theme automatically)
+                HorizontalDivider(color = AboutBorderSubtle.copy(alpha = 0.7f))
+
+                // Body section
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = AboutCardSurface,
+                        border = BorderStroke(1.dp, AboutBorderSubtle.copy(alpha = 0.7f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Icon(
                                 Icons.Filled.Person,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = AboutVioletSoft,
+                                modifier = Modifier.size(20.dp),
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = profileName.ifBlank { "N Manager User" },
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AboutOffWhite,
                                 )
                                 Text(
                                     text = "Owner: ${NManagerAboutMetadata.OWNER_NAME} • ${membership.label}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = AboutSilver,
                                 )
                             }
                         }
@@ -295,39 +372,81 @@ fun PremiumAboutDialog(
                     Text(
                         text = membership.detail,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Start,
+                        color = AboutSilver,
                     )
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    // Official Telegram Channel & Owner actions
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val ok = VipManager.openExternalUrl(context, VipManager.TELEGRAM_CHANNEL_URL)
+                                if (!ok) onOpenUrlFallback("Open ${VipManager.TELEGRAM_CHANNEL_URL}")
+                            },
+                            border = BorderStroke(1.dp, AboutBorderSubtle),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AboutOffWhite),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("about_telegram_channel_btn"),
+                        ) {
+                            Icon(Icons.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp), tint = AboutVioletSoft)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Channel", fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val ok = VipManager.openExternalUrl(context, VipManager.OWNER_TELEGRAM_URL)
+                                if (!ok) onOpenUrlFallback("Open ${VipManager.OWNER_TELEGRAM_URL}")
+                            },
+                            border = BorderStroke(1.dp, AboutVioletAccent.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AboutVioletSoft),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("about_contact_owner_btn"),
+                        ) {
+                            Icon(Icons.Filled.Send, contentDescription = null, modifier = Modifier.size(15.dp), tint = AboutVioletSoft)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Owner ${VipManager.OWNER_TELEGRAM_HANDLE}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
 
-                    // Expandable About section
+                    HorizontalDivider(color = AboutBorderSubtle.copy(alpha = 0.7f))
+
+                    // Expandable About & Build Info section
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { aboutExpanded = !aboutExpanded }
-                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .padding(vertical = 6.dp, horizontal = 4.dp)
                             .testTag("about_expand_toggle"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             Icons.Filled.Info,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
+                            tint = AboutVioletSoft,
+                            modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = "About N Manager & Build Info",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
+                            color = AboutOffWhite,
                             modifier = Modifier.weight(1f),
                         )
                         Icon(
                             if (aboutExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                             contentDescription = if (aboutExpanded) "Collapse details" else "Expand details",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = AboutSilver,
                         )
                     }
 
@@ -335,25 +454,29 @@ fun PremiumAboutDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(AboutCardSurface)
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Text(
                                 text = NManagerAboutMetadata.SHORT_TAGLINE,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
+                                color = AboutVioletSoft,
                             )
                             Text(
                                 text = NManagerAboutMetadata.DESCRIPTION,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = AboutSilver,
                             )
                             Spacer(Modifier.height(2.dp))
                             AboutMetaRow("Package", versionInfo.packageName)
                             AboutMetaRow("Version", versionInfo.versionName)
-                            AboutMetaRow("Build Code", versionInfo.versionCode.toString())
-                            AboutMetaRow("Architecture", "Offline-first local suite")
+                            AboutMetaRow("Build", versionInfo.versionCode.toString())
+                            AboutMetaRow("Android", "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+                            AboutMetaRow("Device", deviceModel)
+                            AboutMetaRow("ABI", primaryAbi)
                             if (NManagerAboutMetadata.CONFIGURED_SUPPORT_EMAIL.isNotBlank()) {
                                 AboutMetaRow("Support", NManagerAboutMetadata.CONFIGURED_SUPPORT_EMAIL)
                             }
@@ -369,7 +492,10 @@ fun PremiumAboutDialog(
                     ) {
                         TextButton(
                             onClick = onDismiss,
-                            modifier = Modifier.testTag("premium_about_done_btn"),
+                            colors = ButtonDefaults.textButtonColors(contentColor = AboutVioletSoft),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("premium_about_done_btn"),
                         ) {
                             Text("Close", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         }
@@ -389,13 +515,15 @@ private fun AboutMetaRow(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = AboutSilver,
         )
         Text(
             text = value,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = AboutOffWhite,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -58,12 +58,16 @@ import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.settings.NManagerThemeDefinition
 import com.niamo.nmanager.settings.ThemeCatalog
 import com.niamo.nmanager.ui.NManagerViewModel
+import com.niamo.nmanager.ui.components.VipBadgeChip
+import com.niamo.nmanager.vip.VipFeature
+import com.niamo.nmanager.vip.VipManager
 import kotlinx.coroutines.launch
 
 @Composable
 fun ThemeStudioScreen(viewModel: NManagerViewModel) {
     val scope = rememberCoroutineScope()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val vipStatus by VipManager.status.collectAsStateWithLifecycle()
 
     val combinedThemes = remember(settings.customThemes) {
         settings.customThemes.map { it.toThemeDefinition() } + ThemeCatalog.allThemes
@@ -230,6 +234,10 @@ fun ThemeStudioScreen(viewModel: NManagerViewModel) {
                             ) { Text("Reset") }
                             Button(
                                 onClick = {
+                                    if (VipManager.isThemeLocked(previewTheme.id)) {
+                                        viewModel.openVipGate(VipFeature.PREMIUM_THEMES)
+                                        return@Button
+                                    }
                                     scope.launch {
                                         viewModel.settingsRepo.update {
                                             it.copy(selectedThemeId = previewTheme.id, customAccentHex = null)
@@ -239,7 +247,13 @@ fun ThemeStudioScreen(viewModel: NManagerViewModel) {
                                 },
                                 modifier = Modifier.weight(1f).testTag("theme_studio_apply_btn")
                             ) {
-                                Text(if (previewTheme.id == settings.selectedThemeId) "Active" else "Apply Theme")
+                                Text(
+                                    when {
+                                        VipManager.isThemeLocked(previewTheme.id) -> "Unlock VIP"
+                                        previewTheme.id == settings.selectedThemeId -> "Active"
+                                        else -> "Apply Theme"
+                                    }
+                                )
                             }
                         }
                     }
@@ -249,6 +263,7 @@ fun ThemeStudioScreen(viewModel: NManagerViewModel) {
             items(filteredThemes, key = { it.id }) { theme: NManagerThemeDefinition ->
                 val isSelected = previewThemeId == theme.id
                 val isActive = settings.selectedThemeId == theme.id
+                val isLocked = remember(theme.id, vipStatus) { VipManager.isThemeLocked(theme.id) }
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(theme.surface)),
                     shape = RoundedCornerShape(14.dp),
@@ -259,6 +274,10 @@ fun ThemeStudioScreen(viewModel: NManagerViewModel) {
                             shape = RoundedCornerShape(14.dp)
                         )
                         .clickable {
+                            if (isLocked) {
+                                viewModel.openVipGate(VipFeature.PREMIUM_THEMES)
+                                return@clickable
+                            }
                             previewThemeId = theme.id
                             scope.launch {
                                 viewModel.settingsRepo.update {
@@ -305,7 +324,9 @@ fun ThemeStudioScreen(viewModel: NManagerViewModel) {
                                     maxLines = 1
                                 )
                             }
-                            if (isActive) {
+                            if (isLocked) {
+                                VipBadgeChip()
+                            } else if (isActive) {
                                 Icon(
                                     Icons.Default.CheckCircle,
                                     contentDescription = "Active theme",

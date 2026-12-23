@@ -621,6 +621,7 @@ fun ProgressbarAnimationDialog(
     currentSpeed: Float = 1.0f,
     currentIntensity: Float = 0.85f,
     currentColorHex: Long = 0xFF7C3AED,
+    onRequestVip: () -> Unit = {},
     onDismiss: () -> Unit,
     onSelect: (styleName: String, speed: Float, intensity: Float, colorHex: Long) -> Unit
 ) {
@@ -694,10 +695,18 @@ fun ProgressbarAnimationDialog(
                 HorizontalDivider()
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ProgressbarAnimationStyle.entries.forEach { style ->
+                        val locked = com.niamo.nmanager.vip.VipManager.isAnimationStyleLocked(style.name)
                         FilterChip(
                             selected = selected == style,
-                            onClick = { selected = style },
-                            label = { Text(style.label, fontSize = 12.sp) }
+                            onClick = {
+                                if (locked) onRequestVip() else selected = style
+                            },
+                            label = {
+                                Text(
+                                    text = if (locked) "${style.label} [VIP]" else style.label,
+                                    fontSize = 12.sp
+                                )
+                            }
                         )
                     }
                 }

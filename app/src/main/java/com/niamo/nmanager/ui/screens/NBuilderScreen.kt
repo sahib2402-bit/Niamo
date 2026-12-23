@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.niamo.nmanager.builder.NBuilderBuildRecord
 import com.niamo.nmanager.builder.NBuilderEngine
 import com.niamo.nmanager.builder.NBuilderOutputKind
@@ -220,6 +221,8 @@ fun NBuilderScreen(
             }
 
             if (onOpenJavaBuilder != null) {
+                val vipStatus by com.niamo.nmanager.vip.VipManager.status.collectAsStateWithLifecycle()
+                val javaBuilderLocked = !com.niamo.nmanager.vip.VipManager.isVipActiveNow(vipStatus)
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -235,14 +238,24 @@ fun NBuilderScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Java Android Builder", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text("Java Android Builder", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                if (javaBuilderLocked) {
+                                    com.niamo.nmanager.ui.components.VipBadgeChip()
+                                }
+                            }
                             Text(
                                 "Native Java + XML Layout Preview + Gradle project studio (export ZIP)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                         }
-                        TextButton(onClick = { onOpenJavaBuilder() }) { Text("Open") }
+                        TextButton(onClick = { onOpenJavaBuilder() }) {
+                            Text(if (javaBuilderLocked) "Unlock" else "Open")
+                        }
                     }
                 }
             }

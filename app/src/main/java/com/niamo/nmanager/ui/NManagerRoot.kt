@@ -175,6 +175,9 @@ import com.niamo.nmanager.ui.screens.NFontManagerScreen
 import com.niamo.nmanager.ui.screens.JavaBuilderProjectScreen
 import com.niamo.nmanager.ui.screens.PurchaseVipScreen
 import com.niamo.nmanager.ui.components.PremiumAboutDialog
+import com.niamo.nmanager.ui.components.VipBadgeChip
+import com.niamo.nmanager.ui.components.VipPurchaseSuccessDialog
+import com.niamo.nmanager.vip.VipManager
 import com.niamo.nmanager.filesystem.NManagerStorage
 import androidx.compose.material.icons.filled.Warning
 import com.niamo.nmanager.ui.theme.LocalReduceAnimations
@@ -205,8 +208,14 @@ fun NManagerRoot(
     val rightPane by viewModel.rightPane.collectAsStateWithLifecycle()
     val storageInitState by viewModel.storageInitState.collectAsStateWithLifecycle()
     val toast by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val vipStatus by VipManager.status.collectAsStateWithLifecycle()
+    val vipIsActive = remember(vipStatus) { VipManager.isVipActiveNow(vipStatus) }
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
+    LaunchedEffect(context) {
+        VipManager.loadStatus(context)
+    }
 
     var showMoreMenu by remember { mutableStateOf(false) }
     var showDrawerHeaderMenu by remember { mutableStateOf(false) }
@@ -443,9 +452,10 @@ fun NManagerRoot(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        "N Manager • Tap for About",
+                                        "${vipStatus.state.badgeLabel} • Tap for About",
                                         fontSize = 11.5.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (vipIsActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("drawer_membership_label")
                                     )
                                 }
                             }
@@ -574,12 +584,14 @@ fun NManagerRoot(
                                     icon = Icons.Default.SportsEsports,
                                     label = "N Games (10 Offline)",
                                     testTagName = "drawer_n_games",
+                                    showVipBadge = !vipIsActive,
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NGamesHub) } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.MusicNote,
                                     label = "N Music",
                                     testTagName = "drawer_n_music",
+                                    showVipBadge = !vipIsActive,
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NMusicSettings) } }
                                 )
                                 HorizontalDivider(
@@ -689,6 +701,7 @@ fun NManagerRoot(
                                     icon = Icons.Default.Build,
                                     label = "N APK Editor",
                                     testTagName = "drawer_n_apk_editor",
+                                    showVipBadge = !vipIsActive,
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NApkEditor()) } }
                                 )
                                 DrawerToolRow(
@@ -1037,9 +1050,18 @@ fun NManagerRoot(
                             is ActiveViewer.AppProtectionStudio -> AppProtectionStudioScreen(viewer.mode, viewer.initialApkFile, viewModel)
                             is ActiveViewer.NCleaner -> NCleanerScreen(viewModel)
                             is ActiveViewer.NThreatScanner -> NThreatScannerScreen(viewer.initialTargetFile, viewModel)
-                            is ActiveViewer.NGamesHub -> NGamesHubScreen(viewModel)
-                            is ActiveViewer.NMusicSettings -> NMusicSettingsScreen(viewModel)
-                            is ActiveViewer.NApkEditor -> NApkEditorScreen(viewer.initialApkFile, viewModel)
+                            is ActiveViewer.NGamesHub -> if (vipIsActive) NGamesHubScreen(viewModel) else {
+                                LaunchedEffect(Unit) { viewModel.openVipGate(com.niamo.nmanager.vip.VipFeature.N_GAMES) }
+                                PurchaseVipScreen(onBack = { viewModel.closeViewer() }, onMessage = { viewModel.showToast(it) })
+                            }
+                            is ActiveViewer.NMusicSettings -> if (vipIsActive) NMusicSettingsScreen(viewModel) else {
+                                LaunchedEffect(Unit) { viewModel.openVipGate(com.niamo.nmanager.vip.VipFeature.N_MUSIC) }
+                                PurchaseVipScreen(onBack = { viewModel.closeViewer() }, onMessage = { viewModel.showToast(it) })
+                            }
+                            is ActiveViewer.NApkEditor -> if (vipIsActive) NApkEditorScreen(viewer.initialApkFile, viewModel) else {
+                                LaunchedEffect(Unit) { viewModel.openVipGate(com.niamo.nmanager.vip.VipFeature.N_APK_EDITOR) }
+                                PurchaseVipScreen(onBack = { viewModel.closeViewer() }, onMessage = { viewModel.showToast(it) })
+                            }
                             is ActiveViewer.ModdingKeywords -> ModdingKeywordsScreen(viewModel)
                             is ActiveViewer.DecompileP4irip -> DecompileP4iripScreen(viewModel)
                             is ActiveViewer.WebPreviewStudio -> WebPreviewStudioScreen(
@@ -1129,8 +1151,14 @@ fun NManagerRoot(
                                 selectedDexNames = viewer.selectedDexNames,
                                 viewModel = viewModel
                             )
-                            is ActiveViewer.NFontManager -> NFontManagerScreen(viewModel)
-                            is ActiveViewer.JavaAndroidBuilder -> JavaBuilderProjectScreen(viewModel)
+                            is ActiveViewer.NFontManager -> if (vipIsActive) NFontManagerScreen(viewModel) else {
+                                LaunchedEffect(Unit) { viewModel.openVipGate(com.niamo.nmanager.vip.VipFeature.N_FONT) }
+                                PurchaseVipScreen(onBack = { viewModel.closeViewer() }, onMessage = { viewModel.showToast(it) })
+                            }
+                            is ActiveViewer.JavaAndroidBuilder -> if (vipIsActive) JavaBuilderProjectScreen(viewModel) else {
+                                LaunchedEffect(Unit) { viewModel.openVipGate(com.niamo.nmanager.vip.VipFeature.JAVA_BUILDER) }
+                                PurchaseVipScreen(onBack = { viewModel.closeViewer() }, onMessage = { viewModel.showToast(it) })
+                            }
                             is ActiveViewer.PurchaseVip -> PurchaseVipScreen(
                                 onBack = { viewModel.closeViewer() },
                                 onMessage = { viewModel.showToast(it) }
@@ -1168,7 +1196,15 @@ fun NManagerRoot(
                 profileName = settings.profileName,
                 profileLogoPath = settings.profileLogoPath,
                 selectedLogoId = settings.selectedLogoId,
+                vipStatus = vipStatus,
+                onOpenUrlFallback = { msg -> viewModel.showToast(msg) },
                 onDismiss = { showAboutDialog = false }
+            )
+        }
+
+        if (vipStatus.pendingThankYouPopup && vipIsActive) {
+            VipPurchaseSuccessDialog(
+                onDismiss = { VipManager.consumeThankYouPopup() }
             )
         }
         }
@@ -1267,6 +1303,7 @@ private fun DrawerToolRow(
     icon: ImageVector,
     label: String,
     testTagName: String,
+    showVipBadge: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -1288,7 +1325,11 @@ private fun DrawerToolRow(
         Text(
             text = label,
             fontSize = 14.5.sp,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
         )
+        if (showVipBadge) {
+            VipBadgeChip()
+        }
     }
 }

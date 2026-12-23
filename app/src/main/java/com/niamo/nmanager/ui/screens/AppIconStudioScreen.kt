@@ -59,6 +59,9 @@ import com.niamo.nmanager.settings.AppLogoDesign
 import com.niamo.nmanager.settings.LauncherIconCatalog
 import com.niamo.nmanager.ui.NManagerViewModel
 import com.niamo.nmanager.ui.components.NManagerLogoImage
+import com.niamo.nmanager.ui.components.VipBadgeChip
+import com.niamo.nmanager.vip.VipFeature
+import com.niamo.nmanager.vip.VipManager
 import kotlinx.coroutines.launch
 
 @Composable
@@ -66,6 +69,7 @@ fun AppIconStudioScreen(viewModel: NManagerViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val vipStatus by VipManager.status.collectAsStateWithLifecycle()
 
     var pendingLogoId by remember(settings.selectedLogoId) { mutableStateOf(settings.selectedLogoId) }
     val pendingDesign = LauncherIconCatalog.findByIdOrNull(pendingLogoId)
@@ -174,6 +178,10 @@ fun AppIconStudioScreen(viewModel: NManagerViewModel) {
                             Button(
                                 onClick = {
                                     val targetId = pendingLogoId
+                                    if (VipManager.isLogoLocked(targetId)) {
+                                        viewModel.openVipGate(VipFeature.PREMIUM_LOGOS)
+                                        return@Button
+                                    }
                                     scope.launch {
                                         LauncherIconCatalog.applyLauncherIcon(context, targetId)
                                             .onSuccess {
@@ -188,7 +196,13 @@ fun AppIconStudioScreen(viewModel: NManagerViewModel) {
                                 },
                                 modifier = Modifier.weight(1f).testTag("icon_studio_apply_btn")
                             ) {
-                                Text(if (pendingLogoId == settings.selectedLogoId) "Re-Apply" else "Apply Icon")
+                                Text(
+                                    when {
+                                        VipManager.isLogoLocked(pendingLogoId) -> "Unlock VIP"
+                                        pendingLogoId == settings.selectedLogoId -> "Re-Apply"
+                                        else -> "Apply Icon"
+                                    }
+                                )
                             }
                         }
                     }
@@ -242,10 +256,11 @@ fun AppIconStudioScreen(viewModel: NManagerViewModel) {
                 }
             }
 
-            // All 12 AI-generated original logo designs
+            // All 12+ original logo designs
             items(LauncherIconCatalog.logos, key = { it.id }) { design: AppLogoDesign ->
                 val isSelected = pendingLogoId == design.id
                 val isActive = settings.selectedLogoId == design.id
+                val isLocked = remember(design.id, vipStatus) { VipManager.isLogoLocked(design.id) }
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
@@ -257,7 +272,13 @@ fun AppIconStudioScreen(viewModel: NManagerViewModel) {
                             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                             shape = RoundedCornerShape(14.dp)
                         )
-                        .clickable { pendingLogoId = design.id }
+                        .clickable {
+                            if (isLocked) {
+                                viewModel.openVipGate(VipFeature.PREMIUM_LOGOS)
+                                return@clickable
+                            }
+                            pendingLogoId = design.id
+                        }
                         .testTag("logo_item_${design.id}")
                 ) {
                     Column(
@@ -277,7 +298,9 @@ fun AppIconStudioScreen(viewModel: NManagerViewModel) {
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
-                            if (isActive) {
+                            if (isLocked) {
+                                VipBadgeChip(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
+                            } else if (isActive) {
                                 Icon(
                                     Icons.Default.CheckCircle,
                                     contentDescription = "Active",

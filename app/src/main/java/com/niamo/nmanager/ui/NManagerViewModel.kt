@@ -222,6 +222,7 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
     val storageInitState: StateFlow<NManagerStorage.StorageInitState> = _storageInitState.asStateFlow()
 
     init {
+        com.niamo.nmanager.vip.VipManager.loadStatus(app)
         retryStorageInit()
         viewModelScope.launch(Dispatchers.IO) {
             val saved = runCatching { settingsRepo.settingsFlow.first() }.getOrNull()
@@ -1161,22 +1162,39 @@ class NManagerViewModel(application: Application) : AndroidViewModel(application
         openViewer(viewer)
     }
 
+    fun openVipGate(feature: com.niamo.nmanager.vip.VipFeature) {
+        com.niamo.nmanager.vip.VipManager.requestUnlockForFeature(feature)
+        showToast(com.niamo.nmanager.vip.VipManager.LOCKED_FEATURE_MESSAGE)
+        openViewer(ActiveViewer.PurchaseVip)
+    }
+
     fun openViewer(viewer: ActiveViewer, resetStack: Boolean = false) {
+        val targetViewer = if (viewer !is ActiveViewer.PurchaseVip && !com.niamo.nmanager.vip.VipManager.isViewerAllowed(viewer)) {
+            val req = com.niamo.nmanager.vip.VipManager.requiredFeatureForViewer(viewer)
+            if (req != null) {
+                com.niamo.nmanager.vip.VipManager.requestUnlockForFeature(req)
+            }
+            showToast(com.niamo.nmanager.vip.VipManager.LOCKED_FEATURE_MESSAGE)
+            ActiveViewer.PurchaseVip
+        } else {
+            viewer
+        }
+
         if (resetStack) {
             clearNavigationStack()
         } else {
             val currentViewer = _activeViewer.value
             val currentSection = _topSection.value
-            if (currentViewer != viewer) {
+            if (currentViewer != targetViewer) {
                 if (_viewerBackStack.size >= 24) _viewerBackStack.removeFirst()
                 _viewerBackStack.addLast(currentViewer to currentSection)
                 _backStackDepth.value = _viewerBackStack.size
             }
         }
-        if (viewer is ActiveViewer.TextEditor && viewer.initialFile != null) {
-            loadFileIntoTextEditor(viewer.initialFile, null)
+        if (targetViewer is ActiveViewer.TextEditor && targetViewer.initialFile != null) {
+            loadFileIntoTextEditor(targetViewer.initialFile, null)
         }
-        _activeViewer.value = viewer
+        _activeViewer.value = targetViewer
         _topSection.value = TopSection.WORKSPACE
     }
 

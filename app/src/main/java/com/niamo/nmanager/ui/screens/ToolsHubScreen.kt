@@ -83,7 +83,10 @@ import com.example.R
 import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.navigation.ProtectionMode
 import com.niamo.nmanager.ui.NManagerViewModel
+import com.niamo.nmanager.ui.components.VipBadgeChip
 import com.niamo.nmanager.ui.theme.NManagerMotion
+import com.niamo.nmanager.vip.VipFeature
+import com.niamo.nmanager.vip.VipManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,6 +112,7 @@ private data class ToolCardSpec(
     @DrawableRes val iconRes: Int? = null,
     val vectorIcon: ImageVector? = null,
     val supportsShortcut: Boolean = true,
+    val vipFeature: VipFeature? = null,
     val onClick: () -> Unit,
 )
 
@@ -117,6 +121,8 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val vipStatus by VipManager.status.collectAsStateWithLifecycle()
+    val vipIsActive = remember(vipStatus) { VipManager.isVipActiveNow(vipStatus) }
     val reduced = NManagerMotion.isReduced()
 
     var pendingPick by remember { mutableStateOf<PickPurpose?>(null) }
@@ -233,6 +239,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                 category = ToolCategory.EDITORS,
                 badge = "Pro",
                 iconRes = R.drawable.ic_n_apk,
+                vipFeature = VipFeature.N_APK_EDITOR,
                 onClick = { viewModel.openViewer(ActiveViewer.NApkEditor()) },
             ),
             ToolCardSpec(
@@ -484,6 +491,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                 subtitle = "Tic Tac Toe, Snake, 2048, Minesweeper, Sudoku & more",
                 category = ToolCategory.UTILITIES,
                 iconRes = R.drawable.ic_n_compare,
+                vipFeature = VipFeature.N_GAMES,
                 onClick = { viewModel.openViewer(ActiveViewer.NGamesHub) },
             ),
             ToolCardSpec(
@@ -492,6 +500,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                 subtitle = "Offline playlist player with Media3 & notification controls",
                 category = ToolCategory.UTILITIES,
                 iconRes = R.drawable.ic_n_pictures,
+                vipFeature = VipFeature.N_MUSIC,
                 onClick = { viewModel.openViewer(ActiveViewer.NMusicSettings) },
             ),
             ToolCardSpec(
@@ -660,6 +669,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                     HubToolCard(
                         tool = tool,
                         isFavorite = true,
+                        isVipLocked = tool.vipFeature != null && !vipIsActive,
                         reducedMotion = reduced,
                         menuExpanded = menuToolId == "fav_${tool.id}",
                         onLongPress = { menuToolId = "fav_${tool.id}" },
@@ -703,6 +713,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                         HubToolCard(
                             tool = tool,
                             isFavorite = tool.id in favoriteIds,
+                            isVipLocked = tool.vipFeature != null && !vipIsActive,
                             reducedMotion = reduced,
                             menuExpanded = menuToolId == tool.id,
                             onLongPress = { menuToolId = tool.id },
@@ -723,6 +734,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
 private fun HubToolCard(
     tool: ToolCardSpec,
     isFavorite: Boolean,
+    isVipLocked: Boolean = false,
     reducedMotion: Boolean,
     menuExpanded: Boolean,
     onLongPress: () -> Unit,
@@ -793,17 +805,21 @@ private fun HubToolCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        AnimatedVisibility(visible = tool.badge != null || isFavorite) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
-                            ) {
-                                Text(
-                                    if (isFavorite) "Pinned" else tool.badge.orEmpty(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isFavorite) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                )
+                        if (isVipLocked) {
+                            VipBadgeChip(modifier = Modifier.testTag("tool_vip_badge_${tool.id}"))
+                        } else {
+                            AnimatedVisibility(visible = tool.badge != null || isFavorite) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                                ) {
+                                    Text(
+                                        if (isFavorite) "Pinned" else tool.badge.orEmpty(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isFavorite) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
                             }
                         }
                     }

@@ -120,6 +120,10 @@ import com.niamo.nmanager.ui.NManagerViewModel
 import com.niamo.nmanager.ui.components.NManagerLogoImage
 import com.niamo.nmanager.ui.components.ProfileAvatarImage
 import com.niamo.nmanager.ui.components.ProfileImageStorage
+import com.niamo.nmanager.ui.components.VipBadgeChip
+import com.niamo.nmanager.vip.VipFeature
+import com.niamo.nmanager.vip.VipManager
+import com.niamo.nmanager.vip.VipMembershipState
 import com.niamo.nmanager.ui.theme.JetBrainsMonoFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -135,6 +139,9 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
     val safMounts by viewModel.safMounts.collectAsStateWithLifecycle()
     val perms by viewModel.permissionSnapshot.collectAsStateWithLifecycle()
     val privStatus by viewModel.privilegedStatus.collectAsStateWithLifecycle()
+    val vipStatus by VipManager.status.collectAsStateWithLifecycle()
+    val vipIsActive = remember(vipStatus) { VipManager.isVipActiveNow(vipStatus) }
+    androidx.compose.runtime.LaunchedEffect(context) { VipManager.loadStatus(context) }
 
     var showRootWarningDialog by remember { mutableStateOf(false) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
@@ -266,6 +273,7 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                     title = "N Music & Dynamic Island",
                     subtitle = if (settings.nMusicEnabled) "Enabled • Manage songs & playlist" else "Disabled",
                     testTag = "settings_nmusic_row",
+                    showVipBadge = !vipIsActive,
                     onClick = { viewModel.openViewer(ActiveViewer.NMusicSettings) }
                 )
             }
@@ -455,6 +463,7 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                         ?: if (settings.selectedFontId == com.niamo.nmanager.settings.NFontCatalog.CUSTOM_IMPORTED_ID) "Custom Imported Font"
                         else "System Default",
                     testTag = "settings_n_font",
+                    showVipBadge = !vipIsActive,
                     onClick = { viewModel.openViewer(ActiveViewer.NFontManager) }
                 )
             }
@@ -462,21 +471,28 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
 
         // 2b. VIP MEMBERSHIP & TELEGRAM COMMUNITY
         item {
-            val vipStatus by com.niamo.nmanager.vip.VipManager.status.collectAsStateWithLifecycle()
-            androidx.compose.runtime.LaunchedEffect(context) { com.niamo.nmanager.vip.VipManager.loadStatus(context) }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SettingsCard(title = "VIP Membership", icon = Icons.Default.Security) {
                     Text(
-                        if (vipStatus.isActive) "Active: ${vipStatus.tierName} • Thank you for supporting N Manager!"
-                        else "Unlock VIP badge, priority protection profiles & supporter perks. All core tools stay free.",
+                        when (vipStatus.state) {
+                            VipMembershipState.VIP_ACTIVE ->
+                                "VIP Active: ${vipStatus.tierName} • Thanks For Purchase VIP!"
+                            VipMembershipState.VIP_EXPIRED ->
+                                "VIP Expired • Renew with the owner to unlock VIP features again."
+                            VipMembershipState.ACTIVATION_REQUIRED ->
+                                "Activation Required • Stored VIP record could not be verified."
+                            VipMembershipState.FREE ->
+                                "Status: Free User • Unlock N APK Editor, Java Builder, Premium Themes, Logos, N Font, Animations, N Music & N Games."
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("settings_vip_status_text")
                     )
                     Button(
                         onClick = { viewModel.openViewer(ActiveViewer.PurchaseVip) },
                         modifier = Modifier.fillMaxWidth().testTag("settings_open_vip_btn")
                     ) {
-                        Text(if (vipStatus.isActive) "Manage VIP Membership" else "Purchase VIP")
+                        Text(if (vipIsActive) "Manage VIP Membership" else "Purchase VIP")
                     }
                 }
                 SettingsCard(title = "Telegram Community", icon = Icons.Default.Info) {
@@ -1442,8 +1458,17 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
             currentSpeed = settings.animationSpeed,
             currentIntensity = settings.animationIntensity,
             currentColorHex = settings.animationColorHex,
+            onRequestVip = {
+                showProgressAnimDialog = false
+                viewModel.openVipGate(VipFeature.PREMIUM_ANIMATIONS)
+            },
             onDismiss = { showProgressAnimDialog = false },
             onSelect = { styleName, speed, intensity, colorHex ->
+                if (VipManager.isAnimationStyleLocked(styleName)) {
+                    showProgressAnimDialog = false
+                    viewModel.openVipGate(VipFeature.PREMIUM_ANIMATIONS)
+                    return@ProgressbarAnimationDialog
+                }
                 showProgressAnimDialog = false
                 scope.launch {
                     viewModel.settingsRepo.update {
@@ -1659,6 +1684,7 @@ private fun SettingsNavRow(
     title: String,
     subtitle: String,
     testTag: String,
+    showVipBadge: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -1674,7 +1700,12 @@ private fun SettingsNavRow(
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f, fill = false))
+                if (showVipBadge) {
+                    VipBadgeChip()
+                }
+            }
             Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
