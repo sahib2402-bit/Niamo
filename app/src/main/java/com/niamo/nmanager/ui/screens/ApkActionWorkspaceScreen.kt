@@ -191,7 +191,7 @@ fun ApkActionWorkspaceScreen(
         if (loading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CircularProgressIndicator()
+                    com.niamo.nmanager.ui.components.GlobalAnimationLoader(size = 42.dp)
                     Text("Inspecting APK metadata, manifest, resources & signature…", style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -483,7 +483,7 @@ fun ApkActionWorkspaceScreen(
                 val res = hashResult
                 if (res == null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        com.niamo.nmanager.ui.components.GlobalAnimationLoader(size = 24.dp)
                         Text("Streaming checksum calculation…")
                     }
                 } else {
@@ -595,7 +595,7 @@ private fun ExtractApkDialog(
 
                 progress?.let { p ->
                     val frac = if (p.totalBytes > 0) (p.bytesCopied.toFloat() / p.totalBytes).coerceIn(0f, 1f) else 0f
-                    LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth())
+                    com.niamo.nmanager.ui.components.GlobalAnimationBar(progress = frac, modifier = Modifier.fillMaxWidth())
                     Text("${p.currentFileName} (${p.completedFiles}/${p.totalFiles})", style = MaterialTheme.typography.labelSmall)
                 }
 

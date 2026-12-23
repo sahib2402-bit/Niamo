@@ -625,32 +625,16 @@ fun ProgressbarAnimationDialog(
     onSelect: (styleName: String, speed: Float, intensity: Float, colorHex: Long) -> Unit
 ) {
     var selected by remember {
-        mutableStateOf(
-            runCatching { ProgressbarAnimationStyle.valueOf(currentStyleName) }
-                .getOrDefault(ProgressbarAnimationStyle.PULSE)
-        )
+        mutableStateOf(ProgressbarAnimationStyle.fromStored(currentStyleName))
     }
     var speed by remember { mutableStateOf(currentSpeed.coerceIn(0.3f, 3.0f)) }
-    var intensity by remember { mutableStateOf(currentIntensity.coerceIn(0.1f, 1.0f)) }
+    var intensity by remember { mutableStateOf(currentIntensity.coerceIn(0.15f, 1.0f)) }
     var colorHex by remember { mutableStateOf(currentColorHex) }
-
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "anim_bar_preview")
-    val durationMs = (1400f / speed).toInt().coerceIn(320, 4000)
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = androidx.compose.animation.core.tween(durationMs, easing = androidx.compose.animation.core.LinearEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-        ),
-        label = "anim_bar_phase"
-    )
-    val previewColor = Color(colorHex)
     val presets = listOf(0xFF7C3AED, 0xFF00E5FF, 0xFF10B981, 0xFFF43F5E, 0xFFF59E0B, 0xFF3B82F6, 0xFFD946EF)
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Animation Bar (${ProgressbarAnimationStyle.entries.size} Effects)") },
+        title = { Text("Global Animation Bar (${ProgressbarAnimationStyle.entries.size} Effects)") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -659,93 +643,25 @@ fun ProgressbarAnimationDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .height(54.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    androidx.compose.foundation.Canvas(
-                        modifier = Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 16.dp)
-                    ) {
-                        val w = size.width
-                        val h = size.height
-                        val cy = h / 2f
-                        when (selected) {
-                            ProgressbarAnimationStyle.RAINBOW_SWEEP,
-                            ProgressbarAnimationStyle.SPECTRUM,
-                            ProgressbarAnimationStyle.AURORA -> {
-                                val colors = listOf(
-                                    Color(0xFF7C3AED), Color(0xFF06B6D4),
-                                    Color(0xFF10B981), Color(0xFFF59E0B),
-                                    Color(0xFFF43F5E), Color(0xFF7C3AED)
-                                )
-                                drawRoundRect(
-                                    brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                        colors = colors,
-                                        startX = -w * phase,
-                                        endX = w * (2f - phase)
-                                    ),
-                                    size = androidx.compose.ui.geometry.Size(w, h * 0.55f),
-                                    topLeft = androidx.compose.ui.geometry.Offset(0f, h * 0.225f),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h, h),
-                                    alpha = intensity
-                                )
-                            }
-                            ProgressbarAnimationStyle.RIPPLE,
-                            ProgressbarAnimationStyle.ENERGY_PULSE,
-                            ProgressbarAnimationStyle.PULSE,
-                            ProgressbarAnimationStyle.BREATHING_GLOW -> {
-                                val pulse = 0.25f + 0.75f * kotlin.math.abs(kotlin.math.sin(phase * Math.PI.toFloat()))
-                                drawCircle(
-                                    color = previewColor.copy(alpha = (intensity * (1f - pulse * 0.5f)).coerceIn(0.1f, 1f)),
-                                    radius = (h * 0.8f) * pulse,
-                                    center = androidx.compose.ui.geometry.Offset(w / 2f, cy)
-                                )
-                                drawRoundRect(
-                                    color = previewColor.copy(alpha = intensity * 0.65f),
-                                    topLeft = androidx.compose.ui.geometry.Offset(w * (0.5f - pulse * 0.48f), cy - 3.dp.toPx()),
-                                    size = androidx.compose.ui.geometry.Size(w * pulse * 0.96f, 6.dp.toPx()),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
-                                )
-                            }
-                            ProgressbarAnimationStyle.WAVE,
-                            ProgressbarAnimationStyle.LIQUID_GLOW,
-                            ProgressbarAnimationStyle.PLASMA -> {
-                                val count = 14
-                                for (i in 0 until count) {
-                                    val t = (i.toFloat() / count)
-                                    val amp = kotlin.math.sin(((t + phase) * 2f * Math.PI).toFloat())
-                                    val barH = (h * 0.25f + h * 0.65f * ((amp + 1f) / 2f)) * intensity
-                                    drawRoundRect(
-                                        color = previewColor.copy(alpha = (0.4f + 0.6f * ((amp + 1f) / 2f)).coerceIn(0.2f, 1f)),
-                                        topLeft = androidx.compose.ui.geometry.Offset(t * w, cy - barH / 2f),
-                                        size = androidx.compose.ui.geometry.Size((w / count) * 0.72f, barH),
-                                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f)
-                                    )
-                                }
-                            }
-                            else -> {
-                                val x = ((phase * 1.4f) - 0.2f) * w
-                                drawRoundRect(
-                                    color = previewColor.copy(alpha = 0.22f),
-                                    topLeft = androidx.compose.ui.geometry.Offset(0f, cy - 3.dp.toPx()),
-                                    size = androidx.compose.ui.geometry.Size(w, 6.dp.toPx()),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
-                                )
-                                drawRoundRect(
-                                    brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                        colors = listOf(Color.Transparent, previewColor.copy(alpha = intensity), Color.Transparent),
-                                        startX = x - w * 0.25f,
-                                        endX = x + w * 0.25f
-                                    ),
-                                    topLeft = androidx.compose.ui.geometry.Offset(0f, cy - 4.dp.toPx()),
-                                    size = androidx.compose.ui.geometry.Size(w, 8.dp.toPx()),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(8f, 8f)
-                                )
-                            }
-                        }
-                    }
+                    com.niamo.nmanager.ui.components.GlobalAnimationBar(
+                        height = 14.dp,
+                        styleOverride = selected,
+                        speedOverride = speed,
+                        intensityOverride = intensity,
+                        colorOverride = Color(colorHex)
+                    )
                 }
+                Text(
+                    "Applies globally across APK extraction, analysis, signing, protection, OCR, and loaders.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
                 Text("Speed: ${"%.1f".format(speed)}x", style = MaterialTheme.typography.labelSmall)
                 androidx.compose.material3.Slider(

@@ -671,7 +671,7 @@ fun OfflineOcrScreen(
             }
 
             if (isProcessing) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                com.niamo.nmanager.ui.components.GlobalAnimationBar(modifier = Modifier.fillMaxWidth())
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

@@ -82,6 +82,7 @@ sealed interface ActiveViewer {
     data class MultiDexActions(val apkFile: File, val selectedDexNames: List<String>) : ActiveViewer
     data object NFontManager : ActiveViewer
     data object JavaAndroidBuilder : ActiveViewer
+    data object PurchaseVip : ActiveViewer
 }
 
 enum class ProtectionMode(val title: String, val subtitle: String) {

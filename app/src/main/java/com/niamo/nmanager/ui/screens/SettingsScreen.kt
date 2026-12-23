@@ -405,8 +405,7 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
         // 2b. ADVANCED TOOLS
         item {
             val progAnimLabel = remember(settings.progressbarAnimationStyle) {
-                runCatching { ProgressbarAnimationStyle.valueOf(settings.progressbarAnimationStyle).label }
-                    .getOrDefault(ProgressbarAnimationStyle.PULSE.label)
+                ProgressbarAnimationStyle.fromStored(settings.progressbarAnimationStyle).label
             }
             SettingsCard(title = "Advanced Tools", icon = Icons.Default.Layers) {
                 SettingsNavRow(
@@ -443,7 +442,7 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                 HorizontalDivider()
                 SettingsNavRow(
                     icon = Icons.Default.Tune,
-                    title = "Animation Bar (14 Effects)",
+                    title = "Global Animation Bar (10 Effects)",
                     subtitle = "$progAnimLabel • Speed ${"%.1f".format(settings.animationSpeed)}x",
                     testTag = "settings_adv_progressbar_anim",
                     onClick = { showProgressAnimDialog = true }
@@ -461,16 +460,71 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
             }
         }
 
+        // 2b. VIP MEMBERSHIP & TELEGRAM COMMUNITY
+        item {
+            val vipStatus by com.niamo.nmanager.vip.VipManager.status.collectAsStateWithLifecycle()
+            androidx.compose.runtime.LaunchedEffect(context) { com.niamo.nmanager.vip.VipManager.loadStatus(context) }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingsCard(title = "VIP Membership", icon = Icons.Default.Security) {
+                    Text(
+                        if (vipStatus.isActive) "Active: ${vipStatus.tierName} • Thank you for supporting N Manager!"
+                        else "Unlock VIP badge, priority protection profiles & supporter perks. All core tools stay free.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = { viewModel.openViewer(ActiveViewer.PurchaseVip) },
+                        modifier = Modifier.fillMaxWidth().testTag("settings_open_vip_btn")
+                    ) {
+                        Text(if (vipStatus.isActive) "Manage VIP Membership" else "Purchase VIP")
+                    }
+                }
+                SettingsCard(title = "Telegram Community", icon = Icons.Default.Info) {
+                    Text(
+                        "Join updates, guides, and direct owner support on Telegram.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val ok = com.niamo.nmanager.vip.VipManager.openExternalUrl(
+                                    context,
+                                    com.niamo.nmanager.vip.VipManager.TELEGRAM_CHANNEL_URL
+                                )
+                                if (!ok) viewModel.showToast("Open ${com.niamo.nmanager.vip.VipManager.TELEGRAM_CHANNEL_URL}")
+                            },
+                            modifier = Modifier.weight(1f).testTag("settings_telegram_channel_btn")
+                        ) { Text("Channel") }
+                        OutlinedButton(
+                            onClick = {
+                                val ok = com.niamo.nmanager.vip.VipManager.openExternalUrl(
+                                    context,
+                                    com.niamo.nmanager.vip.VipManager.OWNER_TELEGRAM_URL
+                                )
+                                if (!ok) viewModel.showToast("Open ${com.niamo.nmanager.vip.VipManager.OWNER_TELEGRAM_URL}")
+                            },
+                            modifier = Modifier.weight(1f).testTag("settings_telegram_owner_btn")
+                        ) { Text("Owner @Niamo19") }
+                    }
+                }
+            }
+        }
+
         // 2c. LANGUAGE
         item {
+            var showAllLangs by remember { mutableStateOf(false) }
+            val currentLangOpt = remember(settings.languageCode) {
+                com.niamo.nmanager.settings.NLocalization.optionFor(settings.languageCode)
+            }
             SettingsCard(title = "Language (${com.niamo.nmanager.settings.NLocalization.supportedLanguages.size} Languages)", icon = Icons.Default.Info) {
                 Text(
-                    "Full core UI translations active below. Arabic automatically switches layout to RTL.",
+                    "Active: ${currentLangOpt.nativeName} (${currentLangOpt.code.uppercase()}) • ${currentLangOpt.coverage.badge}. Complete: EN, BN, HI, UR (RTL), ID, TR. Core: MS, AR (RTL), ES, FR.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    com.niamo.nmanager.settings.NLocalization.supportedLanguages.forEach { lang ->
+                    com.niamo.nmanager.settings.NLocalization.supportedLanguages.take(6).forEach { lang ->
                         FilterChip(
                             selected = settings.languageCode == lang.code,
                             onClick = {
@@ -484,6 +538,24 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                         )
                     }
                 }
+                OutlinedButton(
+                    onClick = { showAllLangs = true },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_open_lang_manager_btn")
+                ) {
+                    Text("Browse All ${com.niamo.nmanager.settings.NLocalization.supportedLanguages.size} Languages")
+                }
+            }
+            if (showAllLangs) {
+                LanguageManagerDialog(
+                    currentLanguageCode = settings.languageCode,
+                    onDismiss = { showAllLangs = false },
+                    onSelect = { lang ->
+                        scope.launch {
+                            viewModel.settingsRepo.update { it.copy(languageCode = lang.code) }
+                            viewModel.showToast("Language: ${lang.englishName} (${lang.coverage.badge})")
+                        }
+                    }
+                )
             }
         }
 
@@ -1067,138 +1139,151 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
     }
 
     activeBiometricSetup?.let { modality ->
-        var completedSteps by remember(modality) { mutableStateOf(0) }
         var bioError by remember(modality) { mutableStateOf<String?>(null) }
         val capability = remember(context, modality) { BiometricAuthHelper.checkCapability(context, modality) }
         val activity = context as? FragmentActivity
-        val stepLabels = if (modality == BiometricModality.FACE) {
-            listOf(
-                "1. First face enrollment verification",
-                "2. Second confirmation scan",
-                "3. Third re-confirmation scan"
-            )
+        val isModalitySupported = if (modality == BiometricModality.FACE) {
+            capability.canUseFaceBiometric
         } else {
-            listOf(
-                "1. First fingerprint scan",
-                "2. Second confirmation scan",
-                "3. Third re-confirmation scan"
-            )
+            capability.canPromptBiometricOnly
         }
+        val canFallbackToDeviceCredential = capability.deviceCredentialReady && activity != null
 
         AlertDialog(
             onDismissRequest = { activeBiometricSetup = null },
             icon = {
                 Icon(
                     if (modality == BiometricModality.FACE) Icons.Default.Face else Icons.Default.Fingerprint,
-                    contentDescription = modality.label
+                    contentDescription = modality.label,
+                    tint = if (isModalitySupported) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                 )
             },
-            title = { Text("${modality.label} Unlock — 3-Step Verification") },
+            title = {
+                Text(
+                    if (isModalitySupported) "Enable ${modality.label} Unlock"
+                    else "${modality.label} Unlock Unavailable"
+                )
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(capability.statusMessage, style = MaterialTheme.typography.bodySmall)
-                    stepLabels.forEachIndexed { idx, label ->
-                        val done = idx < completedSteps
-                        Text(
-                            text = if (done) "✓ $label" else "○ $label",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = if (idx == completedSteps) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Progress: $completedSteps / ${BiometricAuthHelper.REQUIRED_CONFIRMATION_STEPS} verified",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        text = if (modality == BiometricModality.FACE && !isModalitySupported) {
+                            BiometricAuthHelper.FACE_UNSUPPORTED_MESSAGE
+                        } else {
+                            capability.statusMessage
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isModalitySupported) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
                     )
+                    if (!isModalitySupported) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Hardware Diagnostics", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                Text(capability.diagnosticsSummary, style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)
+                            }
+                        }
+                        if (modality == BiometricModality.FACE && capability.hasFingerprintHardware && capability.canPromptBiometricOnly) {
+                            OutlinedButton(
+                                onClick = { activeBiometricSetup = BiometricModality.FINGERPRINT },
+                                modifier = Modifier.fillMaxWidth().testTag("biometric_switch_to_fp_btn")
+                            ) {
+                                Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Use Fingerprint Instead")
+                            }
+                        }
+                    }
                     if (bioError != null) {
                         Text(bioError!!, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                     }
                     Text(
-                        "Verification runs strictly through Android BiometricPrompt. N Manager does not capture or save face images or biometric templates.",
+                        "Verification runs strictly through Android BiometricPrompt. N Manager never simulates biometric scans and never captures or saves face images or biometric templates.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             },
             confirmButton = {
-                if (capability.canPrompt && activity != null) {
-                    Button(
-                        onClick = {
-                            if (completedSteps >= BiometricAuthHelper.REQUIRED_CONFIRMATION_STEPS) {
-                                scope.launch {
-                                    viewModel.settingsRepo.update {
-                                        if (modality == BiometricModality.FACE) {
-                                            it.copy(
-                                                appLockEnabled = true,
-                                                faceUnlockEnabled = true,
-                                                faceConfirmedSteps = 3
-                                            )
-                                        } else {
-                                            it.copy(
-                                                appLockEnabled = true,
-                                                fingerprintUnlockEnabled = true,
-                                                fingerprintConfirmedSteps = 3
-                                            )
-                                        }
-                                    }
-                                    viewModel.showToast("${modality.label} Unlock enabled (3/3 confirmed)")
-                                }
-                                activeBiometricSetup = null
-                            } else {
-                                val nextStep = completedSteps + 1
+                when {
+                    isModalitySupported && activity != null -> {
+                        Button(
+                            onClick = {
                                 BiometricAuthHelper.promptAuthenticate(
                                     activity = activity,
-                                    title = "${modality.label} Confirmation ($nextStep/3)",
-                                    subtitle = stepLabels[completedSteps],
-                                    negativeButtonText = "Cancel",
+                                    title = "Verify ${modality.label} Unlock",
+                                    subtitle = "Confirm using Android system ${modality.label} prompt",
+                                    allowDeviceCredentialFallback = false,
                                     onSuccess = {
-                                        completedSteps = nextStep
-                                        bioError = null
-                                        if (nextStep >= BiometricAuthHelper.REQUIRED_CONFIRMATION_STEPS) {
-                                            scope.launch {
-                                                viewModel.settingsRepo.update {
-                                                    if (modality == BiometricModality.FACE) {
-                                                        it.copy(
-                                                            appLockEnabled = true,
-                                                            faceUnlockEnabled = true,
-                                                            faceConfirmedSteps = 3
-                                                        )
-                                                    } else {
-                                                        it.copy(
-                                                            appLockEnabled = true,
-                                                            fingerprintUnlockEnabled = true,
-                                                            fingerprintConfirmedSteps = 3
-                                                        )
-                                                    }
+                                        scope.launch {
+                                            viewModel.settingsRepo.update {
+                                                if (modality == BiometricModality.FACE) {
+                                                    it.copy(
+                                                        appLockEnabled = true,
+                                                        faceUnlockEnabled = true,
+                                                        faceConfirmedSteps = 1
+                                                    )
+                                                } else {
+                                                    it.copy(
+                                                        appLockEnabled = true,
+                                                        fingerprintUnlockEnabled = true,
+                                                        fingerprintConfirmedSteps = 1
+                                                    )
                                                 }
-                                                viewModel.showToast("${modality.label} Unlock enabled (3/3 confirmed)")
                                             }
-                                            activeBiometricSetup = null
+                                            viewModel.showToast("${modality.label} Unlock enabled")
                                         }
+                                        activeBiometricSetup = null
                                     },
                                     onError = { msg -> bioError = msg }
                                 )
-                            }
-                        },
-                        modifier = Modifier.testTag("biometric_verify_step_btn")
-                    ) {
-                        Text(
-                            if (completedSteps >= BiometricAuthHelper.REQUIRED_CONFIRMATION_STEPS) "Done"
-                            else "Scan Step ${completedSteps + 1} of 3"
-                        )
+                            },
+                            modifier = Modifier.testTag("biometric_verify_btn")
+                        ) {
+                            Text("Verify ${modality.label}")
+                        }
                     }
-                } else {
-                    Button(onClick = {
-                        runCatching { context.startActivity(BiometricAuthHelper.buildEnrollIntent()) }
-                            .onFailure { viewModel.showToast("Open Android Security Settings to enroll biometrics.") }
-                    }) {
-                        Text("Open Android Settings")
+                    canFallbackToDeviceCredential -> {
+                        Button(
+                            onClick = {
+                                BiometricAuthHelper.promptAuthenticate(
+                                    activity = activity!!,
+                                    title = "Verify Device Credentials",
+                                    subtitle = "Use your PIN, Pattern, or Password",
+                                    allowDeviceCredentialFallback = true,
+                                    onSuccess = {
+                                        scope.launch {
+                                            viewModel.settingsRepo.update { it.copy(appLockEnabled = true) }
+                                            viewModel.showToast("Verified via device credentials (App Lock active)")
+                                        }
+                                        activeBiometricSetup = null
+                                    },
+                                    onError = { msg -> bioError = msg }
+                                )
+                            },
+                            modifier = Modifier.testTag("biometric_device_cred_btn")
+                        ) {
+                            Text("Use Device PIN/Pattern")
+                        }
+                    }
+                    else -> {
+                        Button(
+                            onClick = {
+                                runCatching { context.startActivity(BiometricAuthHelper.buildEnrollIntent()) }
+                                    .onFailure { viewModel.showToast("Open Android Security Settings to enroll biometrics.") }
+                            },
+                            modifier = Modifier.testTag("biometric_open_settings_btn")
+                        ) {
+                            Text("Open Android Settings")
+                        }
                     }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { activeBiometricSetup = null }) { Text("Cancel") }
+                TextButton(onClick = { activeBiometricSetup = null }) { Text("Close") }
             }
         )
     }

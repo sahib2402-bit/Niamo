@@ -343,7 +343,7 @@ fun ManifestEditorScreen(
 
         if (loading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                com.niamo.nmanager.ui.components.GlobalAnimationLoader(size = 44.dp)
             }
             return
         }
@@ -364,17 +364,14 @@ fun ManifestEditorScreen(
             when (selectedTab) {
                 0 -> {
                     val defaultColor = MaterialTheme.colorScheme.onBackground
-                    val highlightTransformation = remember(semantic, defaultColor) {
-                        VisualTransformation { text ->
-                            val builder = AnnotatedString.Builder()
-                            val lines = text.text.lines()
-                            lines.forEachIndexed { idx, line ->
-                                builder.append(SyntaxHighlighter.highlightLine(line, EditorLanguage.XML, semantic, defaultColor))
-                                if (idx < lines.lastIndex) builder.append('\n')
-                            }
-                            TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
-                        }
-                    }
+                    val highlightTransformation = com.niamo.nmanager.editor.rememberAsyncHighlightTransformation(
+                        text = xmlText,
+                        language = EditorLanguage.XML,
+                        semantic = semantic,
+                        defaultColor = defaultColor,
+                        enabled = true,
+                        debounceMs = 110L
+                    )
 
                     Box(
                         modifier = Modifier

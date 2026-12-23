@@ -78,20 +78,35 @@ enum class StartupPathMode(val label: String) {
 }
 
 enum class ProgressbarAnimationStyle(val label: String) {
-    PULSE("Pulse"),
-    SPIN("Spin"),
-    WAVE("Wave"),
-    LINEAR("Linear"),
-    RIPPLE("Ripple"),
-    AURORA("Aurora"),
-    NEON_FLOW("Neon Flow"),
-    RAINBOW_SWEEP("Rainbow Sweep"),
-    LIQUID_GLOW("Liquid Glow"),
-    PLASMA("Plasma"),
-    BREATHING_GLOW("Breathing Glow"),
-    SPECTRUM("Spectrum"),
-    ENERGY_PULSE("Energy Pulse"),
-    GRADIENT_FLOW("Gradient Flow")
+    WAVE_FLOW("Wave Flow"),
+    RIPPLE_EXPAND("Ripple Expand"),
+    PULSE_GLOW("Pulse Glow"),
+    LIQUID_MOTION("Liquid Motion"),
+    RGB_FLOW("RGB Flow"),
+    AURORA_WAVE("Aurora Wave"),
+    PARTICLE_FLOW("Particle Flow"),
+    NEON_SWEEP("Neon Sweep"),
+    SOFT_BOUNCE("Soft Bounce"),
+    SHIMMER_FLOW("Shimmer Flow");
+
+    companion object {
+        fun fromStored(name: String?): ProgressbarAnimationStyle {
+            if (name.isNullOrBlank()) return WAVE_FLOW
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { return it }
+            return when (name.uppercase()) {
+                "WAVE" -> WAVE_FLOW
+                "RIPPLE" -> RIPPLE_EXPAND
+                "PULSE", "BREATHING_GLOW", "ENERGY_PULSE" -> PULSE_GLOW
+                "LIQUID_GLOW" -> LIQUID_MOTION
+                "RAINBOW_SWEEP", "SPECTRUM" -> RGB_FLOW
+                "AURORA", "GRADIENT_FLOW" -> AURORA_WAVE
+                "SPIN" -> PARTICLE_FLOW
+                "NEON_FLOW" -> NEON_SWEEP
+                "LINEAR" -> SHIMMER_FLOW
+                else -> WAVE_FLOW
+            }
+        }
+    }
 }
 
 enum class LauncherIconBgStyle(val label: String) {
@@ -181,7 +196,7 @@ data class NManagerSettings(
     val launcherIconBgStyle: String = LauncherIconBgStyle.LIGHT.name,
     val launcherIconColorId: String = LauncherIconColorPreset.VIOLET.id,
     val launcherIconFollowTheme: Boolean = true,
-    val progressbarAnimationStyle: String = ProgressbarAnimationStyle.PULSE.name,
+    val progressbarAnimationStyle: String = ProgressbarAnimationStyle.WAVE_FLOW.name,
     val regexSmaliSnippetsJson: String = "[]",
     // Profile & Personalization
     val profileName: String = "N Manager User",
@@ -223,7 +238,9 @@ data class NManagerSettings(
     val animationIntensity: Float = 0.85f,
     val animationColorHex: Long = 0xFF7C3AED,
     val selectedFontId: String = "system_default",
-    val customFontPath: String = ""
+    val customFontPath: String = "",
+    val favoriteFontIdsCsv: String = "",
+    val recentFontIdsCsv: String = ""
 )
 
 class SettingsPreferencesRepository(private val context: Context) {
@@ -317,6 +334,8 @@ class SettingsPreferencesRepository(private val context: Context) {
         val ANIM_COLOR_HEX = longPreferencesKey("animation_color_hex")
         val SELECTED_FONT_ID = stringPreferencesKey("selected_font_id")
         val CUSTOM_FONT_PATH = stringPreferencesKey("custom_font_path")
+        val FAVORITE_FONTS_CSV = stringPreferencesKey("favorite_fonts_csv")
+        val RECENT_FONTS_CSV = stringPreferencesKey("recent_fonts_csv")
     }
 
     private fun decodeFrom(prefs: Preferences): NManagerSettings {
@@ -410,7 +429,9 @@ class SettingsPreferencesRepository(private val context: Context) {
             animationIntensity = (prefs[Keys.ANIM_INTENSITY] ?: default.animationIntensity).coerceIn(0.1f, 1.0f),
             animationColorHex = prefs[Keys.ANIM_COLOR_HEX] ?: default.animationColorHex,
             selectedFontId = prefs[Keys.SELECTED_FONT_ID] ?: default.selectedFontId,
-            customFontPath = prefs[Keys.CUSTOM_FONT_PATH] ?: default.customFontPath
+            customFontPath = prefs[Keys.CUSTOM_FONT_PATH] ?: default.customFontPath,
+            favoriteFontIdsCsv = prefs[Keys.FAVORITE_FONTS_CSV] ?: default.favoriteFontIdsCsv,
+            recentFontIdsCsv = prefs[Keys.RECENT_FONTS_CSV] ?: default.recentFontIdsCsv
         )
     }
 
@@ -508,6 +529,8 @@ class SettingsPreferencesRepository(private val context: Context) {
             prefs[Keys.ANIM_COLOR_HEX] = next.animationColorHex
             prefs[Keys.SELECTED_FONT_ID] = next.selectedFontId
             prefs[Keys.CUSTOM_FONT_PATH] = next.customFontPath
+            prefs[Keys.FAVORITE_FONTS_CSV] = next.favoriteFontIdsCsv
+            prefs[Keys.RECENT_FONTS_CSV] = next.recentFontIdsCsv
         }
     }
 

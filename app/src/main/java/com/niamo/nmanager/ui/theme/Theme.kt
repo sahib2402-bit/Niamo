@@ -203,6 +203,18 @@ fun NManagerTheme(
         )
     }
 
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) {
+        androidx.compose.runtime.SideEffect {
+            val window = (view.context as? android.app.Activity)?.window
+            if (window != null) {
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !def.isDark
+                controller.isAppearanceLightNavigationBars = !def.isDark
+            }
+        }
+    }
+
     CompositionLocalProvider(LocalNManagerColors provides semanticColors) {
         MaterialTheme(
             colorScheme = colorScheme,

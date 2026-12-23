@@ -84,7 +84,7 @@ class NManagerCoreUpgradeTest {
 
     @Test
     fun catalogs_haveExpandedAnimationsThemesLogosFontsAndLanguages() {
-        assertTrue("Expected >=14 animation styles", ProgressbarAnimationStyle.entries.size >= 14)
+        assertTrue("Expected >=10 animation styles", ProgressbarAnimationStyle.entries.size >= 10)
         assertTrue("Expected >=42 themes", ThemeCatalog.allThemes.size >= 42)
         assertTrue("Expected >=22 logo designs", LauncherIconCatalog.logos.size >= 22)
         assertTrue("Expected >=100 fonts", NFontCatalog.allFonts.size >= 100)

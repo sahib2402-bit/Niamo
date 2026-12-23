@@ -351,19 +351,15 @@ fun TextEditorScreen(viewModel: NManagerViewModel) {
         val lineHeightSp = (settings.editorFontSizeSp * 1.45f).sp
         val defaultCodeColor = MaterialTheme.colorScheme.onBackground
 
-        val visualTransformation = remember(activeTab.language, semantic, defaultCodeColor) {
-            VisualTransformation { text ->
-                val raw = text.text
-                val lines = raw.split('\n')
-                val built = buildAnnotatedString {
-                    lines.forEachIndexed { idx, line ->
-                        append(SyntaxHighlighter.highlightLine(line, activeTab.language, semantic, defaultCodeColor))
-                        if (idx < lines.lastIndex) append('\n')
-                    }
-                }
-                TransformedText(built, OffsetMapping.Identity)
-            }
-        }
+        val visualTransformation = com.niamo.nmanager.editor.rememberAsyncHighlightTransformation(
+            text = tfv.text,
+            language = activeTab.language,
+            semantic = semantic,
+            defaultColor = defaultCodeColor,
+            focusOffset = tfv.selection.start,
+            enabled = settings.editorSyntaxHighlighting,
+            debounceMs = 110L
+        )
 
         Row(
             modifier = Modifier

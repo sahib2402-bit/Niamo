@@ -3,6 +3,7 @@ package com.niamo.nmanager.builder
 import android.content.Context
 import com.niamo.nmanager.filesystem.NManagerStorage
 import org.xml.sax.InputSource
+import org.xml.sax.SAXParseException
 import java.io.File
 import java.io.FileOutputStream
 import java.io.StringReader
@@ -12,25 +13,15 @@ import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * Real Native Java Android Project Builder engine.
- * Manages project creation, editable Android/Java/XML/Gradle files, ZIP export,
- * XML/Java structural validation, and honest on-device compiler toolchain detection.
+ * Manages project creation, rename/duplicate/delete, adding new Java/XML files,
+ * App Configuration persistence, detailed Java/XML/Manifest/Gradle diagnostics,
+ * code formatting, non-overwriting ZIP export, real logcat capture (when permitted),
+ * and honest on-device compiler toolchain detection.
  *
  * Never creates a fake APK or renames a ZIP file to .apk.
  */
 object JavaBuilderEngine {
     const val PROJECTS_SUBDIR = "java_android_projects"
-
-    val STANDARD_RELATIVE_PATHS = listOf(
-        "app/src/main/AndroidManifest.xml" to "AndroidManifest.xml",
-        "app/src/main/java/MainActivity.java" to "MainActivity.java",
-        "app/src/main/res/layout/activity_main.xml" to "activity_main.xml",
-        "app/build.gradle" to "build.gradle (app)",
-        "build.gradle" to "build.gradle (project)",
-        "settings.gradle" to "settings.gradle",
-        "app/src/main/res/values/strings.xml" to "strings.xml",
-        "app/src/main/res/values/colors.xml" to "colors.xml",
-        "app/src/main/res/values/themes.xml" to "themes.xml"
-    )
 
     fun projectsRoot(context: Context): File =
         File(NManagerStorage.webProjectsDir(context), PROJECTS_SUBDIR).apply { mkdirs() }
@@ -48,18 +39,44 @@ object JavaBuilderEngine {
             "build.gradle" to projectGradleTemplate(),
             "settings.gradle" to settingsGradleTemplate(config),
             "app/src/main/res/values/strings.xml" to stringsXmlTemplate(config),
-            "app/src/main/res/values/colors.xml" to colorsXmlTemplate(),
+            "app/src/main/res/values/colors.xml" to colorsXmlTemplate(config),
             "app/src/main/res/values/themes.xml" to themesXmlTemplate(config)
         )
 
-        val projectFiles = templates.map { (rel, content) ->
+        templates.forEach { (rel, content) ->
             val f = File(root, rel)
             f.parentFile?.mkdirs()
             if (!f.exists()) f.writeText(content, Charsets.UTF_8)
-            JavaProjectFile(rel, f.name, f)
         }
         writeMetadata(root, config)
-        return JavaBuilderProject(config, root, projectFiles)
+        return loadProject(root) ?: JavaBuilderProject(config, root, collectProjectFiles(root))
+    }
+
+    fun duplicateProject(baseDir: File, source: JavaBuilderProject): Result<JavaBuilderProject> = runCatching {
+        val newId = "${source.config.id}_copy_${System.currentTimeMillis() % 10000}"
+        val newDir = File(baseDir, newId.replace(Regex("[^a-zA-Z0-9._-]"), "_"))
+        source.rootDir.copyRecursively(newDir, overwrite = false)
+        val newCfg = source.config.copy(
+            id = newId,
+            appName = "${source.config.appName} Copy",
+            createdAtMs = System.currentTimeMillis()
+        )
+        writeMetadata(newDir, newCfg)
+        loadProject(newDir) ?: error("Failed to load duplicated project.")
+    }
+
+    fun updateProjectConfig(project: JavaBuilderProject, updated: JavaBuilderProjectConfig): JavaBuilderProject {
+        writeMetadata(project.rootDir, updated)
+        return loadProject(project.rootDir) ?: project.copy(config = updated)
+    }
+
+    fun addProjectFile(project: JavaBuilderProject, relativePath: String, content: String): Result<JavaBuilderProject> = runCatching {
+        val sanitized = relativePath.trim().removePrefix("/").replace("..", "")
+        require(sanitized.isNotBlank()) { "File path cannot be empty." }
+        val target = File(project.rootDir, sanitized)
+        target.parentFile?.mkdirs()
+        if (!target.exists()) target.writeText(content, Charsets.UTF_8)
+        loadProject(project.rootDir) ?: project.copy(files = collectProjectFiles(project.rootDir))
     }
 
     fun listProjects(baseDir: File): List<JavaBuilderProject> {
@@ -85,63 +102,263 @@ object JavaBuilderEngine {
             versionCode = map["versionCode"]?.toIntOrNull() ?: 1,
             minSdk = map["minSdk"]?.toIntOrNull() ?: 24,
             targetSdk = map["targetSdk"]?.toIntOrNull() ?: 35,
+            orientation = map["orientation"] ?: "unspecified",
+            statusBarColorHex = map["statusBarColorHex"] ?: "#7C3AED",
+            navBarColorHex = map["navBarColorHex"] ?: "#FFFFFF",
+            splashBgColorHex = map["splashBgColorHex"] ?: "#7C3AED",
+            splashDurationMs = map["splashDurationMs"]?.toIntOrNull() ?: 1200,
+            customIconPath = map["customIconPath"] ?: "",
             createdAtMs = map["createdAtMs"]?.toLongOrNull() ?: meta.lastModified()
         )
-        val pkgPath = cfg.packageName.replace('.', '/')
-        val knownPaths = listOf(
-            "app/src/main/AndroidManifest.xml",
-            "app/src/main/java/$pkgPath/MainActivity.java",
-            "app/src/main/res/layout/activity_main.xml",
-            "app/build.gradle",
-            "build.gradle",
-            "settings.gradle",
-            "app/src/main/res/values/strings.xml",
-            "app/src/main/res/values/colors.xml",
-            "app/src/main/res/values/themes.xml"
-        )
-        val files = knownPaths.mapNotNull { rel ->
-            val f = File(dir, rel)
-            if (f.exists()) JavaProjectFile(rel, f.name, f) else null
-        }
-        return JavaBuilderProject(cfg, dir, files)
+        return JavaBuilderProject(cfg, dir, collectProjectFiles(dir))
     }
 
+    private fun collectProjectFiles(root: File): List<JavaProjectFile> {
+        if (!root.exists()) return emptyList()
+        return root.walkTopDown()
+            .filter { it.isFile && it.name != "nbuilder_meta.properties" }
+            .map { f ->
+                val rel = f.relativeTo(root).path.replace('\\', '/')
+                JavaProjectFile(rel, f.name, f)
+            }
+            .sortedWith(
+                compareBy<JavaProjectFile> {
+                    when {
+                        it.displayName == "MainActivity.java" -> 0
+                        it.displayName == "activity_main.xml" -> 1
+                        it.displayName == "AndroidManifest.xml" -> 2
+                        it.displayName.endsWith(".java") -> 3
+                        it.displayName.endsWith(".xml") -> 4
+                        it.displayName.endsWith(".gradle") -> 5
+                        else -> 6
+                    }
+                }.thenBy { it.relativePath }
+            )
+            .toList()
+    }
+
+    /**
+     * Comprehensive static diagnostics covering Java syntax, braces, missing imports,
+     * XML well-formedness (exact line & column), AndroidManifest rules, and Gradle config.
+     */
     fun validateProject(project: JavaBuilderProject): List<JavaValidationIssue> {
         val issues = mutableListOf<JavaValidationIssue>()
         project.files.forEach { pf ->
             val text = runCatching { pf.file.readText(Charsets.UTF_8) }.getOrNull() ?: run {
-                issues += JavaValidationIssue(pf.displayName, 1, "File unreadable.", true)
+                issues += JavaValidationIssue(
+                    file = pf.relativePath,
+                    line = 1,
+                    column = 1,
+                    message = "File is unreadable.",
+                    isError = true,
+                    severity = JavaProblemSeverity.ERROR,
+                    suggestion = "Check file permissions or recreate the file."
+                )
                 return@forEach
             }
+
             if (pf.displayName.endsWith(".xml", true)) {
                 runCatching {
                     val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
                     factory.newDocumentBuilder().parse(InputSource(StringReader(text)))
                 }.onFailure { err ->
-                    issues += JavaValidationIssue(pf.displayName, 1, "XML syntax error: ${err.message}", true)
+                    val sax = err as? SAXParseException
+                    issues += JavaValidationIssue(
+                        file = pf.relativePath,
+                        line = sax?.lineNumber?.coerceAtLeast(1) ?: 1,
+                        column = sax?.columnNumber?.coerceAtLeast(1) ?: 1,
+                        message = "XML error: ${err.message ?: "Malformed XML"}",
+                        isError = true,
+                        severity = JavaProblemSeverity.ERROR,
+                        suggestion = "Ensure every opening tag has a matching closing tag and attributes are quoted."
+                    )
+                }
+                if (pf.displayName == "AndroidManifest.xml" && !text.contains("android.intent.action.MAIN")) {
+                    issues += JavaValidationIssue(
+                        file = pf.relativePath,
+                        line = 1,
+                        column = 1,
+                        message = "No LAUNCHER MAIN activity intent-filter detected.",
+                        isError = false,
+                        severity = JavaProblemSeverity.WARNING,
+                        suggestion = "Add <action android:name=\"android.intent.action.MAIN\" /> so the app appears in the launcher."
+                    )
                 }
             }
+
             if (pf.displayName.endsWith(".java", true)) {
+                val lines = text.lines()
                 var braceDepth = 0
-                text.lines().forEachIndexed { idx, line ->
-                    braceDepth += line.count { it == '{' } - line.count { it == '}' }
-                    if (braceDepth < 0) {
-                        issues += JavaValidationIssue(pf.displayName, idx + 1, "Unexpected closing brace '}'.", true)
-                        braceDepth = 0
+                lines.forEachIndexed { idx, line ->
+                    val trimmed = line.trim()
+                    if (!trimmed.startsWith("//") && !trimmed.startsWith("*")) {
+                        braceDepth += trimmed.count { it == '{' } - trimmed.count { it == '}' }
+                        if (braceDepth < 0) {
+                            issues += JavaValidationIssue(
+                                file = pf.relativePath,
+                                line = idx + 1,
+                                column = (line.indexOf('}') + 1).coerceAtLeast(1),
+                                message = "Unexpected closing brace '}'.",
+                                isError = true,
+                                severity = JavaProblemSeverity.ERROR,
+                                suggestion = "Remove extra '}' or add the matching opening '{'."
+                            )
+                            braceDepth = 0
+                        }
+                        if (trimmed.startsWith("Toast.") && !text.contains("import android.widget.Toast")) {
+                            issues += JavaValidationIssue(
+                                file = pf.relativePath,
+                                line = idx + 1,
+                                column = 1,
+                                message = "Missing import for android.widget.Toast.",
+                                isError = true,
+                                severity = JavaProblemSeverity.ERROR,
+                                suggestion = "Add `import android.widget.Toast;` near the top of the file."
+                            )
+                        }
+                        if (trimmed.startsWith("Button ") && !text.contains("import android.widget.Button")) {
+                            issues += JavaValidationIssue(
+                                file = pf.relativePath,
+                                line = idx + 1,
+                                column = 1,
+                                message = "Missing import for android.widget.Button.",
+                                isError = true,
+                                severity = JavaProblemSeverity.ERROR,
+                                suggestion = "Add `import android.widget.Button;` near the top of the file."
+                            )
+                        }
+                        if (trimmed.startsWith("TextView ") && !text.contains("import android.widget.TextView")) {
+                            issues += JavaValidationIssue(
+                                file = pf.relativePath,
+                                line = idx + 1,
+                                column = 1,
+                                message = "Missing import for android.widget.TextView.",
+                                isError = true,
+                                severity = JavaProblemSeverity.ERROR,
+                                suggestion = "Add `import android.widget.TextView;` near the top of the file."
+                            )
+                        }
+                        if (trimmed.contains("TODO") || trimmed.contains("FIXME")) {
+                            issues += JavaValidationIssue(
+                                file = pf.relativePath,
+                                line = idx + 1,
+                                column = 1,
+                                message = "Unresolved TODO/FIXME note.",
+                                isError = false,
+                                severity = JavaProblemSeverity.INFO,
+                                suggestion = "Review before building release output."
+                            )
+                        }
                     }
                 }
                 if (braceDepth != 0) {
-                    issues += JavaValidationIssue(pf.displayName, text.lines().size, "Unbalanced braces '{' / '}' (diff=$braceDepth).", true)
+                    issues += JavaValidationIssue(
+                        file = pf.relativePath,
+                        line = lines.size.coerceAtLeast(1),
+                        column = 1,
+                        message = "Unbalanced braces '{' / '}' (unclosed=$braceDepth).",
+                        isError = true,
+                        severity = JavaProblemSeverity.ERROR,
+                        suggestion = "Add $braceDepth closing '}' brace(s) to balance the class or method block."
+                    )
                 }
-                if (!text.contains("class MainActivity")) {
-                    issues += JavaValidationIssue(pf.displayName, 1, "MainActivity class declaration not found.", true)
+                if (pf.displayName == "MainActivity.java" && !text.contains("class MainActivity")) {
+                    issues += JavaValidationIssue(
+                        file = pf.relativePath,
+                        line = 1,
+                        column = 1,
+                        message = "MainActivity class declaration not found.",
+                        isError = true,
+                        severity = JavaProblemSeverity.ERROR,
+                        suggestion = "Declare `public class MainActivity extends Activity`."
+                    )
+                }
+            }
+
+            if (pf.relativePath == "app/build.gradle") {
+                if (!text.contains("applicationId")) {
+                    issues += JavaValidationIssue(
+                        file = pf.relativePath,
+                        line = 1,
+                        column = 1,
+                        message = "Missing applicationId in app/build.gradle.",
+                        isError = true,
+                        severity = JavaProblemSeverity.ERROR,
+                        suggestion = "Specify `applicationId '${project.config.packageName}'` inside defaultConfig."
+                    )
                 }
             }
         }
-        if (project.config.packageName.count { it == '.' } < 1) {
-            issues += JavaValidationIssue("app/build.gradle", 1, "Package name should include at least one dot (e.g. com.example.app).", true)
+
+        if (project.config.packageName.count { it == '.' } < 1 || project.config.packageName.contains(" ")) {
+            issues += JavaValidationIssue(
+                file = "app/build.gradle",
+                line = 1,
+                column = 1,
+                message = "Invalid package name '${project.config.packageName}'.",
+                isError = true,
+                severity = JavaProblemSeverity.ERROR,
+                suggestion = "Use dot-separated lowercase identifier such as com.example.myapp."
+            )
+        }
+        if (project.config.minSdk > project.config.targetSdk) {
+            issues += JavaValidationIssue(
+                file = "app/build.gradle",
+                line = 1,
+                column = 1,
+                message = "minSdk (${project.config.minSdk}) cannot exceed targetSdk (${project.config.targetSdk}).",
+                isError = true,
+                severity = JavaProblemSeverity.ERROR,
+                suggestion = "Lower minSdk or raise targetSdk in App Configuration."
+            )
         }
         return issues
+    }
+
+    /**
+     * Lightweight indentation formatter for Java & XML sources.
+     */
+    fun formatCode(text: String, isXml: Boolean): String {
+        val lines = text.lines()
+        val out = StringBuilder(text.length + 64)
+        var indent = 0
+        lines.forEachIndexed { idx, raw ->
+            val t = raw.trim()
+            if (isXml) {
+                if (t.startsWith("</")) indent = (indent - 1).coerceAtLeast(0)
+                repeat(indent) { out.append("    ") }
+                out.append(t)
+                if (t.startsWith("<") && !t.startsWith("</") && !t.startsWith("<?") && !t.startsWith("<!") &&
+                    !t.endsWith("/>") && !t.contains("</")
+                ) {
+                    indent++
+                }
+            } else {
+                if (t.startsWith("}")) indent = (indent - 1).coerceAtLeast(0)
+                repeat(indent) { out.append("    ") }
+                out.append(t)
+                if (t.endsWith("{")) indent++
+            }
+            if (idx < lines.lastIndex) out.append('\n')
+        }
+        return out.toString()
+    }
+
+    /**
+     * Generates a non-overwriting output file path inside the destination folder.
+     */
+    fun uniqueOutputFile(dir: File, baseName: String, extension: String): File {
+        dir.mkdirs()
+        val clean = baseName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val first = File(dir, "$clean.$extension")
+        if (!first.exists()) return first
+        var counter = 2
+        while (counter < 1000) {
+            val candidate = File(dir, "${clean}_$counter.$extension")
+            if (!candidate.exists()) return candidate
+            counter++
+        }
+        return File(dir, "${clean}_${System.currentTimeMillis()}.$extension")
     }
 
     fun exportProjectZip(project: JavaBuilderProject, outputZip: File): Result<File> = runCatching {
@@ -157,6 +374,27 @@ object JavaBuilderEngine {
                 }
         }
         outputZip
+    }
+
+    /**
+     * Reads recent logcat lines for the current process when Android permits it.
+     */
+    fun readLogcatSnapshot(maxLines: Int = 120): Pair<List<String>, String> {
+        return runCatching {
+            val pid = android.os.Process.myPid()
+            val proc = ProcessBuilder("logcat", "-d", "-t", maxLines.toString(), "--pid=$pid")
+                .redirectErrorStream(true)
+                .start()
+            val lines = proc.inputStream.bufferedReader().readLines()
+            proc.waitFor()
+            if (lines.isEmpty()) {
+                emptyList<String>() to "No logcat lines returned for PID $pid. Android may limit shell logcat access on some devices."
+            } else {
+                lines to "Showing ${lines.size} logcat line(s) for PID $pid."
+            }
+        }.getOrElse { err ->
+            emptyList<String>() to "Logcat unavailable on this device/runtime: ${err.message}"
+        }
     }
 
     fun inspectOnDeviceToolchain(): JavaToolchainStatus {
@@ -189,6 +427,12 @@ object JavaBuilderEngine {
             versionCode=${cfg.versionCode}
             minSdk=${cfg.minSdk}
             targetSdk=${cfg.targetSdk}
+            orientation=${cfg.orientation}
+            statusBarColorHex=${cfg.statusBarColorHex}
+            navBarColorHex=${cfg.navBarColorHex}
+            splashBgColorHex=${cfg.splashBgColorHex}
+            splashDurationMs=${cfg.splashDurationMs}
+            customIconPath=${cfg.customIconPath}
             createdAtMs=${cfg.createdAtMs}
             """.trimIndent(),
             Charsets.UTF_8
@@ -205,6 +449,7 @@ object JavaBuilderEngine {
         android:theme="@style/Theme.MyApp">
         <activity
             android:name=".MainActivity"
+            android:screenOrientation="${cfg.orientation}"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -346,10 +591,11 @@ include ':app'
 </resources>
 """
 
-    private fun colorsXmlTemplate() = """<?xml version="1.0" encoding="utf-8"?>
+    private fun colorsXmlTemplate(cfg: JavaBuilderProjectConfig) = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary_violet">#7C3AED</color>
-    <color name="surface_white">#FFFFFF</color>
+    <color name="primary_violet">${cfg.statusBarColorHex}</color>
+    <color name="surface_white">${cfg.navBarColorHex}</color>
+    <color name="splash_bg">${cfg.splashBgColorHex}</color>
     <color name="text_dark">#1E1B2E</color>
 </resources>
 """
@@ -357,7 +603,9 @@ include ':app'
     private fun themesXmlTemplate(cfg: JavaBuilderProjectConfig) = """<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.MyApp" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorPrimary">@color/primary_violet</item>
+        <item name="android:colorPrimary">${cfg.statusBarColorHex}</item>
+        <item name="android:statusBarColor">${cfg.statusBarColorHex}</item>
+        <item name="android:navigationBarColor">${cfg.navBarColorHex}</item>
     </style>
 </resources>
 """

@@ -146,24 +146,56 @@ fun SmaliEditorView(
     var showRevealConfirm by remember { mutableStateOf(false) }
 
     val readListState = rememberLazyListState()
-    val lines = remember(fieldValue.text) { fieldValue.text.lines() }
+    var cachedLines by remember(classInfo.dexName, classInfo.descriptor, initialSmali) {
+        mutableStateOf(initialSmali.split('\n'))
+    }
+    val lineCount = remember(fieldValue.text) {
+        com.niamo.nmanager.editor.AsyncSyntaxHighlighter.countLines(fieldValue.text)
+    }
     val (cursorLine, cursorCol) = remember(fieldValue.text, fieldValue.selection.start) {
-        val pos = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
-        val prefix = fieldValue.text.substring(0, pos)
-        val line = prefix.count { it == '\n' } + 1
-        val col = pos - prefix.lastIndexOf('\n')
-        line to col
+        com.niamo.nmanager.editor.AsyncSyntaxHighlighter.computeCursorLineCol(fieldValue.text, fieldValue.selection.start)
     }
     val selLen = (fieldValue.selection.end - fieldValue.selection.start).let { if (it < 0) -it else it }
-    val methodRange = remember(lines, cursorLine) {
-        DexEditorTreeBuilder.detectCurrentMethod(lines, cursorLine)
+    var methodRange by remember(classInfo.descriptor) {
+        mutableStateOf(DexEditorTreeBuilder.detectCurrentMethod(cachedLines, cursorLine))
     }
+    var lastEditTimestampMs by remember(classInfo.descriptor) { mutableStateOf(0L) }
+
+    // Keep cachedLines and methodRange updated off the typing hot path
+    LaunchedEffect(fieldValue.text, editMode) {
+        if (!editMode) {
+            cachedLines = fieldValue.text.split('\n')
+        } else {
+            kotlinx.coroutines.delay(260L)
+            cachedLines = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                fieldValue.text.split('\n')
+            }
+        }
+        methodRange = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            DexEditorTreeBuilder.detectCurrentMethod(cachedLines, cursorLine)
+        }
+    }
+    LaunchedEffect(cursorLine) {
+        if (cachedLines.isNotEmpty()) {
+            methodRange = DexEditorTreeBuilder.detectCurrentMethod(cachedLines, cursorLine)
+        }
+    }
+
     val isDisassemblyError = initialSmali.startsWith("Disassembly error:")
 
-    val currentWord = remember(fieldValue.text, fieldValue.selection.start) {
-        val pos = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
-        val before = fieldValue.text.substring(0, pos)
-        before.takeLastWhile { it.isLetterOrDigit() || it == '-' || it == '/' }
+    val currentWord = remember(fieldValue.text, fieldValue.selection.start, editMode, prefs.instructionCompletion) {
+        if (!editMode || !prefs.instructionCompletion) ""
+        else {
+            val pos = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
+            val start = (pos - 32).coerceAtLeast(0)
+            var idx = pos - 1
+            while (idx >= start) {
+                val c = fieldValue.text[idx]
+                if (!c.isLetterOrDigit() && c != '-' && c != '/') break
+                idx--
+            }
+            fieldValue.text.substring(idx + 1, pos)
+        }
     }
     val completionHints = remember(currentWord, editMode, prefs.instructionCompletion) {
         if (!editMode || !prefs.instructionCompletion || currentWord.length < 2) emptyList()
@@ -171,23 +203,27 @@ fun SmaliEditorView(
     }
 
     val textPrimaryColor = DexEditorPalette.TextPrimary
-    val highlightTransformation = remember(semantic, textPrimaryColor) {
-        VisualTransformation { text ->
-            val builder = AnnotatedString.Builder()
-            val split = text.text.lines()
-            split.forEachIndexed { idx, line ->
-                builder.append(SyntaxHighlighter.highlightLine(line, EditorLanguage.SMALI, semantic, textPrimaryColor))
-                if (idx < split.lastIndex) builder.append('\n')
-            }
-            TransformedText(builder.toAnnotatedString(), OffsetMapping.Identity)
-        }
-    }
+    val highlightTransformation = com.niamo.nmanager.editor.rememberAsyncHighlightTransformation(
+        text = fieldValue.text,
+        language = EditorLanguage.SMALI,
+        semantic = semantic,
+        defaultColor = textPrimaryColor,
+        focusOffset = fieldValue.selection.start,
+        enabled = !prefs.smoothMode || fieldValue.text.length <= 24_000,
+        debounceMs = 130L
+    )
 
     fun applyTextChange(next: TextFieldValue) {
         if (next.text != fieldValue.text) {
-            if (undoStack.size > 40) undoStack.removeAt(0)
-            undoStack.add(fieldValue.text)
-            redoStack.clear()
+            val now = System.currentTimeMillis()
+            val lengthDelta = kotlin.math.abs(next.text.length - fieldValue.text.length)
+            // Coalesce rapid single-character edits into one undo snapshot for instant typing & lower RAM
+            if (undoStack.isEmpty() || now - lastEditTimestampMs > 600L || lengthDelta > 8 || next.text.endsWith('\n')) {
+                if (undoStack.size >= 24) undoStack.removeAt(0)
+                undoStack.add(fieldValue.text)
+                redoStack.clear()
+            }
+            lastEditTimestampMs = now
             dirty = true
         }
         fieldValue = next
@@ -202,11 +238,13 @@ fun SmaliEditorView(
         val start = fieldValue.selection.start.coerceIn(0, fieldValue.text.length)
         val end = fieldValue.selection.end.coerceIn(0, fieldValue.text.length)
         val updated = fieldValue.text.replaceRange(start, end, snippet)
+        lastEditTimestampMs = 0L // Force snapshot before snippet insert
         applyTextChange(TextFieldValue(updated, TextRange(start + snippet.length)))
     }
 
     fun recordAndJumpToLine(lineZeroBased: Int) {
-        val clamped = lineZeroBased.coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+        val activeLines = if (cachedLines.isNotEmpty()) cachedLines else fieldValue.text.split('\n')
+        val clamped = lineZeroBased.coerceIn(0, (activeLines.size - 1).coerceAtLeast(0))
         if (posHistoryIndex < posHistory.lastIndex) {
             posHistory.subList(posHistoryIndex + 1, posHistory.size).clear()
         }
@@ -214,7 +252,7 @@ fun SmaliEditorView(
         posHistoryIndex = posHistory.lastIndex
         scope.launch { readListState.animateScrollToItem(clamped) }
         var offset = 0
-        for (i in 0 until clamped) offset += lines[i].length + 1
+        for (i in 0 until clamped) offset += activeLines[i].length + 1
         fieldValue = fieldValue.copy(selection = TextRange(offset.coerceIn(0, fieldValue.text.length)))
     }
 
@@ -389,7 +427,8 @@ fun SmaliEditorView(
                         modifier = Modifier.weight(1f).padding(vertical = 8.dp)
                     )
                     TextButton(onClick = {
-                        val idx = lines.indexOfFirst { it.contains(searchText, ignoreCase = true) }
+                        val active = if (cachedLines.isNotEmpty()) cachedLines else fieldValue.text.split('\n')
+                        val idx = active.indexOfFirst { it.contains(searchText, ignoreCase = true) }
                         if (idx >= 0) recordAndJumpToLine(idx) else onToast("No match found in class.")
                     }) { Text("FIND", color = DexEditorPalette.AccentBlue, fontSize = 12.sp) }
                     IconButton(onClick = { showInlineSearch = false }) {
@@ -562,7 +601,7 @@ fun SmaliEditorView(
                     .then(if (prefs.softWrap) Modifier else Modifier.horizontalScroll(hScroll))
                     .padding(vertical = 6.dp)
             ) {
-                itemsIndexed(lines, key = { index, _ -> index }) { idx, lineText ->
+                itemsIndexed(cachedLines, key = { index, _ -> index }) { idx, lineText ->
                     val highlighted = remember(lineText, semantic, textPrimaryColor) {
                         SyntaxHighlighter.highlightLine(lineText, EditorLanguage.SMALI, semantic, textPrimaryColor)
                     }
@@ -701,7 +740,8 @@ fun SmaliEditorView(
             onDismiss = { showNavDialog = false },
             onJumpToSymbol = { token ->
                 showNavDialog = false
-                val idx = lines.indexOfFirst { it.contains(token) }
+                val active = if (cachedLines.isNotEmpty()) cachedLines else fieldValue.text.split('\n')
+                val idx = active.indexOfFirst { it.contains(token) }
                 if (idx >= 0) recordAndJumpToLine(idx)
             },
             onOpenSwitchDex = {
@@ -725,7 +765,7 @@ fun SmaliEditorView(
 
     if (showJumpDialog) {
         DexJumpToLineDialog(
-            maxLine = lines.size.coerceAtLeast(1),
+            maxLine = lineCount.coerceAtLeast(1),
             onDismiss = { showJumpDialog = false },
             onJump = { lineNum ->
                 showJumpDialog = false

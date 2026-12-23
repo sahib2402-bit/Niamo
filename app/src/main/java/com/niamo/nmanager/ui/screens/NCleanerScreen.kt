@@ -798,7 +798,7 @@ private fun AppStorageTab(
             }
         }
         if (loading) {
-            item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+            item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { com.niamo.nmanager.ui.components.GlobalAnimationLoader(size = 40.dp) } }
         } else {
             items(shown.take(150), key = { it.packageName }) { app ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {

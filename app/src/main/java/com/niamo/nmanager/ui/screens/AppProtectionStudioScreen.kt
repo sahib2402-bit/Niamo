@@ -326,7 +326,7 @@ fun AppProtectionStudioScreen(
                         }
 
                         if (isAnalyzing) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            com.niamo.nmanager.ui.components.GlobalAnimationBar(modifier = Modifier.fillMaxWidth())
                             Text("Analyzing APK structure…", style = MaterialTheme.typography.bodySmall)
                         } else if (analysisError != null) {
                             Text(analysisError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -479,7 +479,7 @@ fun AppProtectionStudioScreen(
                         Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(progress!!.stage, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             val frac = if (progress!!.total > 0) progress!!.processed.toFloat() / progress!!.total else 0f
-                            LinearProgressIndicator(progress = { frac.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                            com.niamo.nmanager.ui.components.GlobalAnimationBar(progress = frac.coerceIn(0f, 1f), modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -695,7 +695,7 @@ fun AppProtectionStudioScreen(
             text = {
                 Box(modifier = Modifier.fillMaxWidth().height(340.dp)) {
                     if (appsLoading) {
-                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        com.niamo.nmanager.ui.components.GlobalAnimationLoader(modifier = Modifier.align(Alignment.Center), size = 40.dp)
                     } else if (installedApps.isEmpty()) {
                         Text("No readable installed APKs found.", modifier = Modifier.align(Alignment.Center))
                     } else {

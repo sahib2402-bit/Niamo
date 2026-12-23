@@ -41,6 +41,8 @@ data class BiometricCapability(
         get() = overall == BiometricAvailability.READY || deviceCredentialReady
     val canPromptBiometricOnly: Boolean
         get() = overall == BiometricAvailability.READY
+    val canUseFaceBiometric: Boolean
+        get() = overall == BiometricAvailability.READY && hasFaceHardware
 }
 
 /**
@@ -51,6 +53,8 @@ data class BiometricCapability(
  */
 object BiometricAuthHelper {
     const val REQUIRED_CONFIRMATION_STEPS = 3
+    const val FACE_UNSUPPORTED_MESSAGE =
+        "Face biometric authentication is not supported or enrolled on this device. Use an available biometric method or device credentials."
 
     fun mapBiometricResult(code: Int): BiometricAvailability = when (code) {
         BiometricManager.BIOMETRIC_SUCCESS -> BiometricAvailability.READY
@@ -99,15 +103,9 @@ object BiometricAuthHelper {
 
         val msg = when {
             modality == BiometricModality.FACE && availability == BiometricAvailability.READY && hasFace ->
-                "Face / device biometric is ready via Android BiometricPrompt."
-            modality == BiometricModality.FACE && availability == BiometricAvailability.READY && !hasFace ->
-                "Biometric ready via Android BiometricPrompt (device does not expose a separate FEATURE_FACE flag; OS will select your enrolled Face/Biometric)."
-            modality == BiometricModality.FACE && availability == BiometricAvailability.NONE_ENROLLED ->
-                "No Face or biometric credential is enrolled yet. Add one in Android Security Settings."
-            modality == BiometricModality.FACE && availability == BiometricAvailability.NO_HARDWARE && credReady ->
-                "Device reports no biometric sensor for Face Unlock; Device Credential (PIN/Pattern/Password) fallback is available."
-            modality == BiometricModality.FACE && !hasFace && availability != BiometricAvailability.READY ->
-                "This device does not report Face Unlock hardware via Android Biometric API."
+                "Face biometric authentication is ready via Android BiometricPrompt."
+            modality == BiometricModality.FACE && (availability != BiometricAvailability.READY || !hasFace) ->
+                FACE_UNSUPPORTED_MESSAGE
             modality == BiometricModality.FINGERPRINT && !hasFp && availability == BiometricAvailability.READY ->
                 "Device biometric sensor ready via Android BiometricPrompt."
             else -> statusLabel(availability, modality)

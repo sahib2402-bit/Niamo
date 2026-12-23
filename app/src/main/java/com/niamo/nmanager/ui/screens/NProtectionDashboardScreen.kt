@@ -317,7 +317,7 @@ fun NProtectionDashboardScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                         } else if (isAnalyzing) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            com.niamo.nmanager.ui.components.GlobalAnimationBar(modifier = Modifier.fillMaxWidth())
                             Text("Analyzing DEX, Manifest, ELF & resources…", style = MaterialTheme.typography.labelSmall)
                         } else if (analysisError != null) {
                             Text(analysisError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -425,7 +425,7 @@ fun NProtectionDashboardScreen(
                                 Text("${st.progressPercent}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                             }
                             if (st.isRunning) {
-                                LinearProgressIndicator(progress = { st.progressPercent / 100f }, modifier = Modifier.fillMaxWidth())
+                                com.niamo.nmanager.ui.components.GlobalAnimationBar(progress = st.progressPercent / 100f, modifier = Modifier.fillMaxWidth())
                             }
                             st.error?.let { err ->
                                 Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

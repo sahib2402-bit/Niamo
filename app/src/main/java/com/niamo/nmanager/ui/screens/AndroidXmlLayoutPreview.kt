@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -35,11 +34,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.niamo.nmanager.ui.components.GlobalAnimationBar
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import org.xml.sax.InputSource
 import java.io.StringReader
 import javax.xml.parsers.DocumentBuilderFactory
+
+private val SUPPORTED_PREVIEW_TAGS = setOf(
+    "LinearLayout", "FrameLayout", "RelativeLayout", "ConstraintLayout",
+    "ScrollView", "CardView", "TextView", "Button", "EditText",
+    "ImageView", "CheckBox", "Switch", "ProgressBar"
+)
 
 data class XmlLayoutPreviewNode(
     val tag: String,
@@ -52,6 +58,13 @@ data class XmlLayoutPreviewNode(
     val gravityCenter: Boolean,
     val children: List<XmlLayoutPreviewNode>
 )
+
+fun findUnsupportedXmlTags(node: XmlLayoutPreviewNode): Set<String> {
+    val result = mutableSetOf<String>()
+    if (node.tag !in SUPPORTED_PREVIEW_TAGS) result.add(node.tag)
+    node.children.forEach { result.addAll(findUnsupportedXmlTags(it)) }
+    return result
+}
 
 fun parseXmlForLayoutPreview(xml: String): Result<XmlLayoutPreviewNode> = runCatching {
     val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = false }
@@ -96,43 +109,61 @@ fun AndroidXmlLayoutPreview(
     xmlContent: String,
     isTablet: Boolean,
     isLandscape: Boolean,
+    isDarkPreview: Boolean = false,
+    zoomScale: Float = 1.0f,
     modifier: Modifier = Modifier
 ) {
     val parsed = remember(xmlContent) { parseXmlForLayoutPreview(xmlContent) }
-    val frameWidth = when {
-        isTablet && isLandscape -> 520.dp
-        isTablet -> 380.dp
-        isLandscape -> 420.dp
-        else -> 280.dp
+    val clampedZoom = zoomScale.coerceIn(0.6f, 1.5f)
+    val baseW = when {
+        isTablet && isLandscape -> 480f
+        isTablet -> 360f
+        isLandscape -> 400f
+        else -> 280f
     }
-    val frameHeight = when {
-        isTablet && isLandscape -> 340.dp
-        isTablet -> 480.dp
-        isLandscape -> 230.dp
-        else -> 460.dp
+    val baseH = when {
+        isTablet && isLandscape -> 300f
+        isTablet -> 460f
+        isLandscape -> 220f
+        else -> 440f
     }
+    val defaultBg = if (isDarkPreview) Color(0xFF14111D) else Color(0xFFF8F6FF)
+    val defaultFg = if (isDarkPreview) Color(0xFFF3F0FF) else Color(0xFF1E1B2E)
 
-    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             shape = RoundedCornerShape(18.dp),
             tonalElevation = 4.dp,
-            color = Color.White,
+            color = defaultBg,
             modifier = Modifier
-                .width(frameWidth)
-                .height(frameHeight)
+                .width((baseW * clampedZoom).dp)
+                .height((baseH * clampedZoom).dp)
                 .border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
         ) {
             parsed.onSuccess { root ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .background(root.backgroundHex?.let(::Color) ?: Color(0xFFF8F6FF))
-                        .padding(14.dp),
-                    horizontalAlignment = if (root.gravityCenter) Alignment.CenterHorizontally else Alignment.Start,
-                    verticalArrangement = if (root.gravityCenter) Arrangement.Center else Arrangement.Top
-                ) {
-                    RenderXmlNode(root)
+                val unsupported = remember(root) { findUnsupportedXmlTags(root) }
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (unsupported.isNotEmpty()) {
+                        Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                "Approximate placeholders for: ${unsupported.joinToString(", ")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .background(root.backgroundHex?.let(::Color) ?: defaultBg)
+                            .padding(14.dp),
+                        horizontalAlignment = if (root.gravityCenter) Alignment.CenterHorizontally else Alignment.Start,
+                        verticalArrangement = if (root.gravityCenter) Arrangement.Center else Arrangement.Top
+                    ) {
+                        RenderXmlNode(root, defaultFg)
+                    }
                 }
             }.onFailure { err ->
                 Box(modifier = Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
@@ -148,32 +179,32 @@ fun AndroidXmlLayoutPreview(
 }
 
 @Composable
-private fun RenderXmlNode(node: XmlLayoutPreviewNode) {
+private fun RenderXmlNode(node: XmlLayoutPreviewNode, defaultFg: Color) {
     when (node.tag) {
         "LinearLayout" -> {
             if (node.orientation == "horizontal") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    node.children.forEach { RenderXmlNode(it) }
+                    node.children.forEach { RenderXmlNode(it, defaultFg) }
                 }
             } else {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = if (node.gravityCenter) Alignment.CenterHorizontally else Alignment.Start
                 ) {
-                    node.children.forEach { RenderXmlNode(it) }
+                    node.children.forEach { RenderXmlNode(it, defaultFg) }
                 }
             }
         }
         "FrameLayout", "RelativeLayout", "ConstraintLayout", "ScrollView", "CardView" -> {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                node.children.forEach { RenderXmlNode(it) }
+                node.children.forEach { RenderXmlNode(it, defaultFg) }
             }
         }
         "TextView" -> {
             Text(
                 text = node.text.ifBlank { "TextView" },
                 fontSize = (node.textSizeSp ?: 14f).sp,
-                color = node.textColorHex?.let(::Color) ?: Color(0xFF1E1B2E),
+                color = node.textColorHex?.let(::Color) ?: defaultFg,
                 fontWeight = if ((node.textSizeSp ?: 14f) >= 18f) FontWeight.Bold else FontWeight.Normal
             )
         }
@@ -199,22 +230,31 @@ private fun RenderXmlNode(node: XmlLayoutPreviewNode) {
         "CheckBox" -> {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = false, onCheckedChange = {})
-                Text(node.text.ifBlank { "CheckBox" }, color = Color(0xFF1E1B2E))
+                Text(node.text.ifBlank { "CheckBox" }, color = defaultFg)
             }
         }
         "Switch" -> {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Switch(checked = true, onCheckedChange = {})
                 Spacer(Modifier.width(8.dp))
-                Text(node.text.ifBlank { "Switch" }, color = Color(0xFF1E1B2E))
+                Text(node.text.ifBlank { "Switch" }, color = defaultFg)
             }
         }
         "ProgressBar" -> {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            GlobalAnimationBar(modifier = Modifier.fillMaxWidth(), height = 8.dp)
         }
         else -> {
-            Text("<${node.tag}>", style = MaterialTheme.typography.labelSmall, color = Color(0xFF6D28D9))
-            node.children.forEach { RenderXmlNode(it) }
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(6.dp)
+            ) {
+                Text(
+                    "<${node.tag}> (placeholder)",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            node.children.forEach { RenderXmlNode(it, defaultFg) }
         }
     }
 }

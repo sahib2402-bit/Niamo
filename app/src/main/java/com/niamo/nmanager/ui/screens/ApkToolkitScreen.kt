@@ -145,7 +145,7 @@ fun ApkToolkitScreen(apkFile: File, viewModel: NManagerViewModel, initialTab: In
         if (loading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator()
+                    com.niamo.nmanager.ui.components.GlobalAnimationLoader(size = 42.dp)
                     Text("Parsing Manifest, ARSC, Certificates & DEX…", style = MaterialTheme.typography.bodySmall)
                 }
             }

@@ -223,7 +223,7 @@ fun NThreatScannerScreen(
 
         if (isScanning) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                LinearProgressIndicator(progress = { (scanProgress / 100f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                com.niamo.nmanager.ui.components.GlobalAnimationBar(progress = (scanProgress / 100f).coerceIn(0f, 1f), modifier = Modifier.fillMaxWidth())
                 Text(scanStage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

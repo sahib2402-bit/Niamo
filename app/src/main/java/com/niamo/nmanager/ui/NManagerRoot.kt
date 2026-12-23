@@ -173,6 +173,7 @@ import com.niamo.nmanager.ui.screens.SignatureVerificationManagerScreen
 import com.niamo.nmanager.ui.screens.MultiDexActionScreen
 import com.niamo.nmanager.ui.screens.NFontManagerScreen
 import com.niamo.nmanager.ui.screens.JavaBuilderProjectScreen
+import com.niamo.nmanager.ui.screens.PurchaseVipScreen
 import com.niamo.nmanager.ui.components.PremiumAboutDialog
 import com.niamo.nmanager.filesystem.NManagerStorage
 import androidx.compose.material.icons.filled.Warning
@@ -348,6 +349,7 @@ fun NManagerRoot(
             is ActiveViewer.MultiDexActions -> "Multi-DEX Actions"
             is ActiveViewer.NFontManager -> "N Font"
             is ActiveViewer.JavaAndroidBuilder -> "Java Builder"
+            is ActiveViewer.PurchaseVip -> "Purchase VIP"
             else -> activeViewer::class.simpleName ?: topSection.label
         }
     }
@@ -363,6 +365,20 @@ fun NManagerRoot(
         com.niamo.nmanager.settings.NLocalization.layoutDirectionFor(settings.languageCode)
     }
 
+    val activeGlobalAnimConfig = remember(
+        settings.progressbarAnimationStyle,
+        settings.animationSpeed,
+        settings.animationIntensity,
+        settings.animationColorHex
+    ) {
+        com.niamo.nmanager.ui.components.GlobalAnimationConfig(
+            style = com.niamo.nmanager.settings.ProgressbarAnimationStyle.fromStored(settings.progressbarAnimationStyle),
+            speed = settings.animationSpeed,
+            intensity = settings.animationIntensity,
+            colorHex = settings.animationColorHex
+        )
+    }
+
     NManagerTheme(
         themeMode = settings.themeMode,
         accentPreset = settings.accentPreset,
@@ -373,6 +389,7 @@ fun NManagerRoot(
     ) {
         CompositionLocalProvider(
             LocalReduceAnimations provides reducedMotion,
+            com.niamo.nmanager.ui.components.LocalGlobalAnimationConfig provides activeGlobalAnimConfig,
             androidx.compose.ui.platform.LocalLayoutDirection provides activeLayoutDirection
         ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -1114,6 +1131,10 @@ fun NManagerRoot(
                             )
                             is ActiveViewer.NFontManager -> NFontManagerScreen(viewModel)
                             is ActiveViewer.JavaAndroidBuilder -> JavaBuilderProjectScreen(viewModel)
+                            is ActiveViewer.PurchaseVip -> PurchaseVipScreen(
+                                onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
                         }
                         }
                     }
