@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.niamo.nmanager.settings.LocalNStrings
 import com.niamo.nmanager.settings.NLanguageOption
 import com.niamo.nmanager.settings.NLocalization
 import com.niamo.nmanager.settings.TranslationCoverage
@@ -65,25 +66,26 @@ fun LanguageManagerDialog(
         }
     }
 
+    val strings = LocalNStrings.current
     val previewStrings = remember(previewCode) { NLocalization.stringsFor(previewCode) }
     val previewOpt = remember(previewCode) { NLocalization.optionFor(previewCode) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Language Manager (${NLocalization.supportedLanguages.size} Languages)") },
+        title = { Text("${strings.languageManagerTitle} (${NLocalization.supportedLanguages.size})") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text("Search language or ISO code…") },
+                    placeholder = { Text(strings.searchLanguageHint) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("lang_manager_search")
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = filterMode == 0, onClick = { filterMode = 0 }, label = { Text("All (${NLocalization.supportedLanguages.size})", fontSize = 11.sp) })
-                    FilterChip(selected = filterMode == 1, onClick = { filterMode = 1 }, label = { Text("Translated", fontSize = 11.sp) })
+                    FilterChip(selected = filterMode == 0, onClick = { filterMode = 0 }, label = { Text("${strings.all} (${NLocalization.supportedLanguages.size})", fontSize = 11.sp) })
+                    FilterChip(selected = filterMode == 1, onClick = { filterMode = 1 }, label = { Text(strings.translated, fontSize = 11.sp) })
                     FilterChip(selected = filterMode == 2, onClick = { filterMode = 2 }, label = { Text("RTL", fontSize = 11.sp) })
                 }
                 Surface(
@@ -152,7 +154,7 @@ fun LanguageManagerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            TextButton(onClick = onDismiss) { Text(strings.done) }
         }
     )
 }

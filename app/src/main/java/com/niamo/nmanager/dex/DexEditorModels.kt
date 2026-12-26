@@ -17,7 +17,8 @@ data class DexSearchOptions(
     val searchSubdirectories: Boolean = true,
     val matchCase: Boolean = false,
     val regex: Boolean = false,
-    val exactlyMatch: Boolean = false
+    val exactlyMatch: Boolean = false,
+    val isHex: Boolean = false
 )
 
 data class DexFilterOptions(

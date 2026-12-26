@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.niamo.nmanager.database.TrashEntryEntity
 import com.niamo.nmanager.filesystem.FileManagerRepository
+import com.niamo.nmanager.settings.LocalNStrings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -64,6 +65,7 @@ fun RecycleBinScreen(
 ) {
     BackHandler { onBack() }
 
+    val strings = LocalNStrings.current
     var showEmptyConfirm by remember { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<TrashEntryEntity?>(null) }
     val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
@@ -75,7 +77,7 @@ fun RecycleBinScreen(
                 title = {
                     Column {
                         Text(
-                            "Recycle Bin",
+                            strings.recycleBin,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -89,7 +91,7 @@ fun RecycleBinScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("recycle_bin_back")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
                     }
                 },
                 actions = {

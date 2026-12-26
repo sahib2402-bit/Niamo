@@ -81,22 +81,18 @@ fun ProfileAvatarImage(
             }.getOrNull()
         }
     }
-    val framed = modifier
-        .clip(CircleShape)
-        .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), CircleShape)
-
     if (bmp != null) {
         Image(
             bitmap = bmp!!.asImageBitmap(),
             contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
-            modifier = framed
+            contentScale = ContentScale.Fit,
+            modifier = modifier
         )
     } else {
         NManagerLogoImage(
             logoId = fallbackLogoId,
             contentDescription = contentDescription,
-            modifier = framed
+            modifier = modifier
         )
     }
 }

@@ -49,6 +49,9 @@ data class PerformanceSnapshot(
     val frameTimeMs: Float = 0f,
     val totalFrameDrops: Int = 0,
     val totalFpsIncreases: Int = 0,
+    val jankFrameCount: Int = 0,
+    val mainThreadStallCount: Int = 0,
+    val lastStallDurationMs: Long = 0L,
     val displayRefreshRateHz: Float = 60f,
     val sessionDurationSec: Long = 0L,
     val javaHeapUsedMb: Long = 0L,
@@ -66,6 +69,10 @@ data class PerformanceSnapshot(
     val isMonitoring: Boolean = false,
     val isPaused: Boolean = false,
     val tier: PerformanceTier = PerformanceTier.BALANCED,
+    val recompositionCount: Long = 0L,
+    val bottleneck: BottleneckCategory = BottleneckCategory.NONE,
+    val deviceHealth: DeviceHealthInfo = DeviceHealthInfo(),
+    val moduleReports: List<ModuleLagReport> = emptyList(),
     val fpsHistory: List<FpsSample> = emptyList(),
     val screenHistory: List<ScreenFpsRecord> = emptyList()
 )
@@ -119,6 +126,9 @@ object PerformanceMonitor : Choreographer.FrameCallback {
     private var totalFpsSamples: Int = 0
     private var totalDrops: Int = 0
     private var totalIncreases: Int = 0
+    private var totalJankFrames: Int = 0
+    private var mainThreadStalls: Int = 0
+    private var maxStallMs: Long = 0L
     private val graphRing = ArrayDeque<FpsSample>(MAX_GRAPH_SAMPLES)
 
     private data class MutableScreenStats(
@@ -127,6 +137,8 @@ object PerformanceMonitor : Choreographer.FrameCallback {
         var minFps: Int = Int.MAX_VALUE,
         var maxFps: Int = 0,
         var drops: Int = 0,
+        var jank: Int = 0,
+        var maxFrameMs: Float = 0f,
         var lastNavMs: Long = 0L
     )
 
@@ -276,10 +288,14 @@ object PerformanceMonitor : Choreographer.FrameCallback {
         totalFpsSamples = 0
         totalDrops = 0
         totalIncreases = 0
+        totalJankFrames = 0
+        mainThreadStalls = 0
+        maxStallMs = 0L
         lastReportedFps = 0
         latestFrameDurationMs = 0f
         sessionStartMs = SystemClock.elapsedRealtime()
         graphRing.clear()
+        RecompositionTracker.reset()
         _snapshot.value = _snapshot.value.copy(
             currentFps = 0,
             averageFps = 0,
@@ -288,6 +304,11 @@ object PerformanceMonitor : Choreographer.FrameCallback {
             frameTimeMs = 0f,
             totalFrameDrops = 0,
             totalFpsIncreases = 0,
+            jankFrameCount = 0,
+            mainThreadStallCount = 0,
+            lastStallDurationMs = 0L,
+            recompositionCount = 0L,
+            bottleneck = BottleneckCategory.NONE,
             sessionDurationSec = 0L,
             fpsHistory = emptyList()
         )
@@ -298,7 +319,10 @@ object PerformanceMonitor : Choreographer.FrameCallback {
             screenMap.clear()
         }
         resetStatistics()
-        _snapshot.value = _snapshot.value.copy(screenHistory = emptyList())
+        _snapshot.value = _snapshot.value.copy(
+            screenHistory = emptyList(),
+            moduleReports = emptyList()
+        )
     }
 
     /**
@@ -329,7 +353,8 @@ object PerformanceMonitor : Choreographer.FrameCallback {
         }
 
         val sessionSec = if (sessionStartMs > 0L) (now - sessionStartMs) / 1000L else 0L
-        _snapshot.value = _snapshot.value.copy(
+        val health = PerformanceManager.readDeviceHealth(ctx)
+        val next = _snapshot.value.copy(
             javaHeapUsedMb = javaUsedMb,
             javaHeapMaxMb = javaMaxMb,
             nativeHeapMb = nativeMb,
@@ -338,10 +363,14 @@ object PerformanceMonitor : Choreographer.FrameCallback {
             isLowMemory = memInfo.lowMemory,
             cpuUsagePercent = lastCpuPercent,
             sessionDurationSec = sessionSec,
-            tier = detectTier(context),
+            tier = detectTier(ctx),
             activeBackgroundTasks = activeBgTasks.get(),
-            memoryWarningCount = memoryWarnings.get()
+            memoryWarningCount = memoryWarnings.get(),
+            recompositionCount = RecompositionTracker.total(),
+            deviceHealth = health
         )
+        val bottleneck = PerformanceManager.classifyBottleneck(next)
+        _snapshot.value = next.copy(bottleneck = bottleneck)
     }
 
     override fun doFrame(frameTimeNanos: Long) {
@@ -363,18 +392,34 @@ object PerformanceMonitor : Choreographer.FrameCallback {
             windowStartNs = frameTimeNanos
             frameCountInWindow = 0
         }
+        val budgetMs = (1000f / displayRefreshHz.coerceAtLeast(30f)) * 1.35f
         if (lastFrameNs != 0L) {
             val deltaMs = (frameTimeNanos - lastFrameNs) / 1_000_000f
-            if (deltaMs in 0.5f..500f && latestFrameDurationMs <= 0f) {
-                latestFrameDurationMs = deltaMs
+            if (deltaMs in 0.5f..2500f) {
+                if (latestFrameDurationMs <= 0f) latestFrameDurationMs = deltaMs
+                if (deltaMs > budgetMs) {
+                    totalJankFrames++
+                    synchronized(screenMap) {
+                        val st = screenMap.getOrPut(currentScreenName) { MutableScreenStats() }
+                        st.jank++
+                        if (deltaMs > st.maxFrameMs) st.maxFrameMs = deltaMs
+                    }
+                }
+                if (deltaMs >= 160f) {
+                    mainThreadStalls++
+                    val msLong = deltaMs.toLong()
+                    if (msLong > maxStallMs) maxStallMs = msLong
+                }
             }
         }
         lastFrameNs = frameTimeNanos
         frameCountInWindow++
 
         val elapsedNs = frameTimeNanos - windowStartNs
-        // Update stats roughly every 500ms for smooth responsive FPS updates with tiny overhead
-        if (elapsedNs >= 500_000_000L) {
+        // Adaptive cadence: respect PerformancePolicy throttling to save CPU/battery.
+        val throttleMs = PerformanceManager.policy.value.throttleTelemetryMs.coerceIn(500L, 2500L)
+        val minWindowNs = throttleMs.coerceAtMost(1000L) * 1_000_000L
+        if (elapsedNs >= minWindowNs) {
             val capHz = displayRefreshHz.roundToInt().coerceAtLeast(30)
             val measuredFps = ((frameCountInWindow * 1_000_000_000.0) / elapsedNs.toDouble())
                 .roundToInt()
@@ -396,14 +441,17 @@ object PerformanceMonitor : Choreographer.FrameCallback {
             if (graphRing.size >= MAX_GRAPH_SAMPLES) graphRing.removeFirst()
             graphRing.addLast(FpsSample(measuredFps, avgFrameMs, isDrop))
 
-            val screenSnapshot = synchronized(screenMap) {
+            val screenSnapshot: List<ScreenFpsRecord>
+            val moduleSnapshot: List<ModuleLagReport>
+            synchronized(screenMap) {
                 val st = screenMap.getOrPut(currentScreenName) { MutableScreenStats() }
                 st.samples++
                 st.fpsSum += measuredFps
                 if (measuredFps < st.minFps) st.minFps = measuredFps
                 if (measuredFps > st.maxFps) st.maxFps = measuredFps
+                if (avgFrameMs > st.maxFrameMs) st.maxFrameMs = avgFrameMs
                 if (isDrop) st.drops++
-                screenMap.entries.map { (name, s) ->
+                screenSnapshot = screenMap.entries.map { (name, s) ->
                     ScreenFpsRecord(
                         screenName = name,
                         samples = s.samples,
@@ -414,16 +462,35 @@ object PerformanceMonitor : Choreographer.FrameCallback {
                         lastNavMs = s.lastNavMs
                     )
                 }.sortedByDescending { it.samples }
+                moduleSnapshot = screenMap.entries.map { (name, s) ->
+                    val avg = if (s.samples > 0) s.fpsSum.toFloat() / s.samples else 0f
+                    val sev = when {
+                        avg in 1f..(capHz * 0.6f) || s.maxFrameMs >= 160f -> "High Lag"
+                        avg in 1f..(capHz * 0.8f) || s.jank >= 6 -> "Moderate"
+                        else -> "Smooth"
+                    }
+                    ModuleLagReport(
+                        moduleName = name,
+                        samples = s.samples,
+                        avgFps = avg,
+                        minFps = if (s.minFps == Int.MAX_VALUE) 0 else s.minFps,
+                        maxFps = s.maxFps,
+                        jankCount = s.jank,
+                        maxFrameMs = s.maxFrameMs,
+                        lastNavMs = s.lastNavMs,
+                        severity = sev
+                    )
+                }.sortedByDescending { it.jankCount }
             }
 
             val now = SystemClock.elapsedRealtime()
             val ctx = appContext
-            if (ctx != null && (now - lastTelemetrySampleMs) >= 1500L) {
+            if (ctx != null && (now - lastTelemetrySampleMs) >= throttleMs.coerceAtLeast(1500L)) {
                 lastTelemetrySampleMs = now
                 refreshDeviceTelemetry(ctx)
             }
 
-            _snapshot.value = _snapshot.value.copy(
+            val updated = _snapshot.value.copy(
                 currentFps = measuredFps,
                 averageFps = avgFps,
                 minFps = if (minFpsSeen == Int.MAX_VALUE) 0 else minFpsSeen,
@@ -431,11 +498,34 @@ object PerformanceMonitor : Choreographer.FrameCallback {
                 frameTimeMs = avgFrameMs,
                 totalFrameDrops = totalDrops,
                 totalFpsIncreases = totalIncreases,
+                jankFrameCount = totalJankFrames,
+                mainThreadStallCount = mainThreadStalls,
+                lastStallDurationMs = maxStallMs,
                 lastNavigationMs = lastNavMs,
+                recompositionCount = RecompositionTracker.total(),
                 sessionDurationSec = if (sessionStartMs > 0L) (now - sessionStartMs) / 1000L else 0L,
                 fpsHistory = graphRing.toList(),
-                screenHistory = screenSnapshot
+                screenHistory = screenSnapshot,
+                moduleReports = moduleSnapshot
             )
+            val bottleneck = PerformanceManager.classifyBottleneck(updated)
+            val finalSnap = updated.copy(bottleneck = bottleneck)
+            _snapshot.value = finalSnap
+
+            if (PerformanceManager.shouldAutoOptimize(finalSnap)) {
+                PerformanceManager.runSafeOptimization(
+                    triggerReason = "Auto-detected ${bottleneck.label} on $currentScreenName",
+                    snapshot = finalSnap,
+                    isBuildActive = isBuildingApk.get()
+                )
+            } else {
+                PerformanceManager.updateLatestEventAfterMetrics(
+                    afterFps = measuredFps,
+                    afterFrameMs = avgFrameMs,
+                    afterHeapMb = finalSnap.javaHeapUsedMb,
+                    afterCpuPercent = finalSnap.cpuUsagePercent
+                )
+            }
 
             windowStartNs = frameTimeNanos
             frameCountInWindow = 0

@@ -150,7 +150,22 @@ object LauncherIconCatalog {
         AppLogoDesign("sunset_ember", "Sunset Ember", "Warm Fluid", "Amber and coral gradient emblem with soft bevel.", R.drawable.img_logo_gradient_1797613271930, "com.example.LauncherGradient", 0xFFFB923C, 0xFF1C0E07),
         AppLogoDesign("cyber_matrix", "Cyber Matrix", "Circuit", "Emerald matrix traces on pitch carbon.", R.drawable.img_logo_cyberpunk_1797613302119, "com.example.LauncherCyberpunk", 0xFF10B981, 0xFF04140D),
         AppLogoDesign("brushed_silver", "Brushed Silver", "Precision", "Anodized silver metallic N emblem.", R.drawable.img_logo_titanium_1797613273426, "com.example.LauncherTitanium", 0xFFE2E8F0, 0xFF151921),
-        AppLogoDesign("champagne_gold", "Champagne Gold", "Executive", "Warm champagne gold geometric crest.", R.drawable.img_logo_gold_1797613298937, "com.example.LauncherGold", 0xFFFACC15, 0xFF120F07)
+        AppLogoDesign("champagne_gold", "Champagne Gold", "Executive", "Warm champagne gold geometric crest.", R.drawable.img_logo_gold_1797613298937, "com.example.LauncherGold", 0xFFFACC15, 0xFF120F07),
+        // 14 brand-new transparent vector logos (zero white box, edge-to-edge scaling)
+        AppLogoDesign("v2_minimal_premium", "Minimal Premium", "Transparent Vector", "Sharp angled violet monogram with floating diamond accent.", R.drawable.ic_logo_v2_minimal_premium, "com.example.LauncherMinimal", 0xFF7C3AED, 0xFF120F1C),
+        AppLogoDesign("v2_luxury_monogram", "Luxury Monogram", "Gold Crest", "Double-diamond hairline gold frame enclosing sculpted N.", R.drawable.ic_logo_v2_luxury_monogram, "com.example.LauncherGold", 0xFFD4AF37, 0xFF0E0C07),
+        AppLogoDesign("v2_elegant_lettermark", "Elegant Lettermark", "Calligraphy", "Flowing indigo ribbon lettermark with azure accent crown.", R.drawable.ic_logo_v2_elegant_lettermark, "com.example.Launcher3D", 0xFF6366F1, 0xFF0A0D1D),
+        AppLogoDesign("v2_classic_emblem", "Classic Emblem", "Heraldic", "Slate architectural shield framed in crisp platinum.", R.drawable.ic_logo_v2_classic_emblem, "com.example.LauncherTitanium", 0xFFCBD5E1, 0xFF0F172A),
+        AppLogoDesign("v2_modern_geometric", "Modern Geometric", "Isometric", "Interlocking sky, indigo, and violet geometric prisms.", R.drawable.ic_logo_v2_modern_geometric, "com.example.LauncherCrystal", 0xFF38BDF8, 0xFF071324),
+        AppLogoDesign("v2_abstract_symbol", "Abstract Symbol", "Fluid Wave", "Continuous teal ribbon wave echoing an abstract N.", R.drawable.ic_logo_v2_abstract_symbol, "com.example.LauncherAbstract", 0xFF14B8A6, 0xFF05181A),
+        AppLogoDesign("v2_royal_crest", "Royal Crest", "Imperial", "Crown-topped deep royal violet shield with gold trim.", R.drawable.ic_logo_v2_royal_crest, "com.example.Launcher3D", 0xFFF5C451, 0xFF120822),
+        AppLogoDesign("v2_chrome_metallic", "Chrome Metallic", "Brushed Steel", "Multi-faceted polished chrome and gunmetal N emblem.", R.drawable.ic_logo_v2_chrome_metallic, "com.example.LauncherTitanium", 0xFFE2E8F0, 0xFF111318),
+        AppLogoDesign("v2_soft_gradient", "Soft Gradient", "Modern Pill", "Rounded pill strokes blending lavender, indigo, and sky.", R.drawable.ic_logo_v2_soft_gradient, "com.example.LauncherGradient", 0xFFA855F7, 0xFF110D22),
+        AppLogoDesign("v2_glass_crystal", "Glass Crystal", "Translucent", "Faceted translucent cyan crystal hexagon with crisp core.", R.drawable.ic_logo_v2_glass_crystal, "com.example.LauncherGlass", 0xFF7DD3FC, 0xFF081426),
+        AppLogoDesign("v2_minimal_line_art", "Minimal Line Art", "Hairline", "Architectural thin-stroke N between twin horizon rules.", R.drawable.ic_logo_v2_minimal_line_art, "com.example.LauncherMinimal", 0xFF94A3B8, 0xFF121418),
+        AppLogoDesign("v2_tech_identity", "Tech Identity", "Circuit Hex", "Hexagonal emerald node matrix with luminous terminals.", R.drawable.ic_logo_v2_tech_identity, "com.example.LauncherCyberpunk", 0xFF10B981, 0xFF04140D),
+        AppLogoDesign("v2_refined_signature", "Refined Signature", "Expressive", "Sweeping crimson brush monogram with underline flourish.", R.drawable.ic_logo_v2_refined_signature, "com.example.LauncherGradient", 0xFFF43F5E, 0xFF1A070C),
+        AppLogoDesign("v2_premium_dark", "Premium Dark Edition", "Obsidian", "Matte obsidian hexagon lit by sharp ultraviolet edges.", R.drawable.ic_logo_v2_premium_dark, "com.example.LauncherAmoled", 0xFF8B5CF6, 0xFF090810)
     )
 
     const val DEFAULT_ALIAS_CLASS = "com.example.LauncherDefault"

@@ -119,6 +119,7 @@ import com.niamo.nmanager.filesystem.FileManagerRepository
 import com.niamo.nmanager.filesystem.NManagerStorage
 import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.permissions.StoragePermissionManager
+import com.niamo.nmanager.settings.LocalNStrings
 import com.niamo.nmanager.settings.SettingsPreferencesRepository
 import com.niamo.nmanager.settings.SortField
 import com.niamo.nmanager.ui.FileSubTab
@@ -160,6 +161,7 @@ fun FileManagerScreen(viewModel: NManagerViewModel) {
     val opProgress by viewModel.operationProgress.collectAsStateWithLifecycle()
     val archiveProgress by viewModel.archiveProgress.collectAsStateWithLifecycle()
     val semantic = LocalNManagerColors.current
+    val strings = LocalNStrings.current
 
     val safTreeLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -399,30 +401,30 @@ fun FileManagerScreen(viewModel: NManagerViewModel) {
                                 DropdownMenu(expanded = showBottomAddMenu, onDismissRequest = { showBottomAddMenu = false }) {
                                     if (currentPaneState.apkBrowse == null) {
                                         DropdownMenuItem(
-                                            text = { Text("New Folder") },
+                                            text = { Text(strings.newFolder) },
                                             leadingIcon = { Icon(Icons.Default.CreateNewFolder, contentDescription = null) },
                                             onClick = { showBottomAddMenu = false; showCreateFolderFor = activePane }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("New File") },
+                                            text = { Text(strings.newFile) },
                                             leadingIcon = { Icon(Icons.Default.NoteAdd, contentDescription = null) },
                                             onClick = { showBottomAddMenu = false; showCreateFileFor = activePane }
                                         )
                                     }
                                     if (clipboard != null && currentPaneState.apkBrowse == null) {
                                         DropdownMenuItem(
-                                            text = { Text("Paste Here (${clipboard!!.entries.size})") },
+                                            text = { Text("${strings.paste} (${clipboard!!.entries.size})") },
                                             leadingIcon = { Icon(Icons.Default.ContentPaste, contentDescription = null) },
                                             onClick = { showBottomAddMenu = false; viewModel.pasteClipboard(activePane) }
                                         )
                                     }
                                     DropdownMenuItem(
-                                        text = { Text("Select All") },
+                                        text = { Text(strings.all) },
                                         leadingIcon = { Icon(Icons.Default.CheckBox, contentDescription = null) },
                                         onClick = { showBottomAddMenu = false; viewModel.selectAll(activePane) }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Sort By…") },
+                                        text = { Text(strings.sort) },
                                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = null) },
                                         onClick = { showBottomAddMenu = false; showSortSubMenu = true }
                                     )
@@ -432,7 +434,7 @@ fun FileManagerScreen(viewModel: NManagerViewModel) {
                                         onClick = { showBottomAddMenu = false; safTreeLauncher.launch(null) }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Refresh") },
+                                        text = { Text(strings.refresh) },
                                         leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                                         onClick = { showBottomAddMenu = false; viewModel.refreshPane(activePane) }
                                     )
@@ -610,6 +612,7 @@ private fun MtFilePaneColumn(
     val context = LocalContext.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val semantic = LocalNManagerColors.current
+    val strings = LocalNStrings.current
 
     var searchInput by remember(paneState.side) { mutableStateOf(paneState.searchQuery) }
     var contextEntry by remember { mutableStateOf<FileEntry?>(null) }
@@ -650,12 +653,12 @@ private fun MtFilePaneColumn(
                 OutlinedTextField(
                     value = searchInput,
                     onValueChange = { searchInput = it },
-                    placeholder = { Text("Search…", fontSize = 12.sp) },
+                    placeholder = { Text(strings.searchHint, fontSize = 12.sp) },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = { viewModel.runSearch(paneState.side, searchInput) }) {
-                    Text("Go", fontSize = 12.sp)
+                    Text(strings.search, fontSize = 12.sp)
                 }
                 IconButton(onClick = {
                     searchInput = ""
@@ -708,7 +711,7 @@ private fun MtFilePaneColumn(
         when {
             paneState.isLoading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Loading…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(strings.loading, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -724,7 +727,7 @@ private fun MtFilePaneColumn(
                     Spacer(Modifier.height(4.dp))
                     Button(onClick = {
                         viewModel.navigateTo(paneState.side, viewModel.fileRepo.appWorkspaceDir.absolutePath, false)
-                    }) { Text("Workspace") }
+                    }) { Text(strings.workspace) }
                 }
             }
 
@@ -806,7 +809,7 @@ private fun MtFilePaneColumn(
                             ) {
                                 Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(Modifier.height(6.dp))
-                                Text("Empty folder", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(strings.emptyFolder, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     } else {
@@ -1195,20 +1198,21 @@ private fun BookmarksTabContent(viewModel: NManagerViewModel) {
 private fun RecentFilesTabContent(viewModel: NManagerViewModel) {
     val recents by viewModel.recentFiles.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val strings = LocalNStrings.current
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Recently Opened Files (${recents.size})", style = MaterialTheme.typography.titleSmall)
+            Text("${strings.recentFiles} (${recents.size})", style = MaterialTheme.typography.titleSmall)
             if (recents.isNotEmpty()) {
-                TextButton(onClick = { viewModel.clearRecentFiles() }) { Text("Clear History") }
+                TextButton(onClick = { viewModel.clearRecentFiles() }) { Text(strings.clear) }
             }
         }
         if (recents.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No recent files recorded yet.", style = MaterialTheme.typography.bodyMedium)
+                Text(strings.noResults, style = MaterialTheme.typography.bodyMedium)
             }
         } else {
             LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1246,6 +1250,7 @@ private fun RecentFilesTabContent(viewModel: NManagerViewModel) {
 @Composable
 private fun TrashTabContent(viewModel: NManagerViewModel) {
     val trash by viewModel.trashEntries.collectAsStateWithLifecycle()
+    val strings = LocalNStrings.current
     var confirmEmpty by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1254,18 +1259,18 @@ private fun TrashTabContent(viewModel: NManagerViewModel) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Recycle Bin (${trash.size})", style = MaterialTheme.typography.titleSmall)
+            Text("${strings.recycleBin} (${trash.size})", style = MaterialTheme.typography.titleSmall)
             if (trash.isNotEmpty()) {
                 OutlinedButton(onClick = { confirmEmpty = true }) {
                     Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Empty")
+                    Text(strings.clear)
                 }
             }
         }
         if (trash.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Recycle Bin is empty.", style = MaterialTheme.typography.bodyMedium)
+                Text(strings.emptyFolder, style = MaterialTheme.typography.bodyMedium)
             }
         } else {
             LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1293,13 +1298,13 @@ private fun TrashTabContent(viewModel: NManagerViewModel) {
     if (confirmEmpty) {
         AlertDialog(
             onDismissRequest = { confirmEmpty = false },
-            title = { Text("Empty Recycle Bin?") },
+            title = { Text(strings.recycleBin) },
             text = { Text("Permanently remove all ${trash.size} trashed items from disk?") },
             confirmButton = {
-                Button(onClick = { viewModel.emptyTrash(); confirmEmpty = false }) { Text("Empty") }
+                Button(onClick = { viewModel.emptyTrash(); confirmEmpty = false }) { Text(strings.delete) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmEmpty = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmEmpty = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -1309,16 +1314,17 @@ private fun TrashTabContent(viewModel: NManagerViewModel) {
 private fun StorageAnalyzerTabContent(viewModel: NManagerViewModel, currentPath: String) {
     val report by viewModel.storageReport.collectAsStateWithLifecycle()
     val analyzing by viewModel.isAnalyzingStorage.collectAsStateWithLifecycle()
+    val strings = LocalNStrings.current
 
     Column(modifier = Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Storage Usage Analyzer", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(strings.storageAnalyzer, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Button(
                 onClick = { viewModel.runStorageAnalysis(currentPath) },
                 enabled = !analyzing,
                 modifier = Modifier.testTag("run_storage_analysis_btn")
             ) {
-                Text(if (analyzing) "Scanning…" else "Scan Current Root")
+                Text(if (analyzing) strings.loading else strings.refresh)
             }
         }
         Text("Target: $currentPath", style = MaterialTheme.typography.labelSmall, fontFamily = JetBrainsMonoFamily)

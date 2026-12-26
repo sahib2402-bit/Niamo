@@ -60,21 +60,28 @@ private val MutedSilver = Color(0xFFB4B0C2)
 fun VipPurchaseSuccessDialog(
     onDismiss: () -> Unit
 ) {
-    val entrance = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        entrance.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
+    val perfPolicy = com.niamo.nmanager.performance.LocalPerformancePolicy.current
+    val entrance = remember { Animatable(if (perfPolicy.reduceAnimations) 1f else 0f) }
+    LaunchedEffect(perfPolicy.reduceAnimations) {
+        if (perfPolicy.reduceAnimations) entrance.snapTo(1f)
+        else entrance.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
     }
 
-    val shimmerTransition = rememberInfiniteTransition(label = "vip_success_particles")
-    val phase by shimmerTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (Math.PI * 2.0).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "vip_particle_phase"
-    )
+    val phase = if (perfPolicy.disableParticles) {
+        0f
+    } else {
+        val shimmerTransition = rememberInfiniteTransition(label = "vip_success_particles")
+        val animated by shimmerTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (Math.PI * 2.0).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "vip_particle_phase"
+        )
+        animated
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -88,7 +95,7 @@ fun VipPurchaseSuccessDialog(
             shape = RoundedCornerShape(26.dp),
             color = DeepVioletCharcoal,
             border = BorderStroke(1.dp, SoftVioletAccent.copy(alpha = 0.45f)),
-            shadowElevation = 18.dp,
+            shadowElevation = if (perfPolicy.disableBlurAndShadows) 0.dp else 18.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
@@ -97,38 +104,40 @@ fun VipPurchaseSuccessDialog(
                 .testTag("vip_purchase_success_dialog")
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
-                // Soft ambient light & subtle drifting particles
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                SoftVioletAccent.copy(alpha = 0.22f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.5f, size.height * 0.20f),
-                            radius = size.minDimension * 0.72f
-                        )
-                    )
-                    val seeds = listOf(
-                        Triple(0.14f, 0.16f, 2.8f),
-                        Triple(0.84f, 0.18f, 3.2f),
-                        Triple(0.22f, 0.42f, 2.2f),
-                        Triple(0.80f, 0.46f, 2.5f),
-                        Triple(0.12f, 0.72f, 2.0f),
-                        Triple(0.88f, 0.76f, 2.8f),
-                        Triple(0.38f, 0.12f, 1.9f),
-                        Triple(0.64f, 0.14f, 2.2f)
-                    )
-                    seeds.forEachIndexed { idx, (fx, fy, r) ->
-                        val angle = phase + idx * 0.9f
-                        val dx = cos(angle) * 6f
-                        val dy = sin(angle) * 5f
-                        val alpha = 0.28f + 0.26f * ((sin(angle * 1.5f) + 1f) * 0.5f)
+                // Soft ambient light & subtle drifting particles (skipped in Smart/Extreme Performance Mode)
+                if (!perfPolicy.disableParticles) {
+                    Canvas(modifier = Modifier.matchParentSize()) {
                         drawCircle(
-                            color = if (idx % 2 == 0) LightVioletAccent.copy(alpha = alpha) else Color.White.copy(alpha = alpha * 0.7f),
-                            radius = r.dp.toPx(),
-                            center = Offset(size.width * fx + dx, size.height * fy + dy)
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    SoftVioletAccent.copy(alpha = 0.22f),
+                                    Color.Transparent
+                                ),
+                                center = Offset(size.width * 0.5f, size.height * 0.20f),
+                                radius = size.minDimension * 0.72f
+                            )
                         )
+                        val seeds = listOf(
+                            Triple(0.14f, 0.16f, 2.8f),
+                            Triple(0.84f, 0.18f, 3.2f),
+                            Triple(0.22f, 0.42f, 2.2f),
+                            Triple(0.80f, 0.46f, 2.5f),
+                            Triple(0.12f, 0.72f, 2.0f),
+                            Triple(0.88f, 0.76f, 2.8f),
+                            Triple(0.38f, 0.12f, 1.9f),
+                            Triple(0.64f, 0.14f, 2.2f)
+                        )
+                        seeds.forEachIndexed { idx, (fx, fy, r) ->
+                            val angle = phase + idx * 0.9f
+                            val dx = cos(angle) * 6f
+                            val dy = sin(angle) * 5f
+                            val alpha = 0.28f + 0.26f * ((sin(angle * 1.5f) + 1f) * 0.5f)
+                            drawCircle(
+                                color = if (idx % 2 == 0) LightVioletAccent.copy(alpha = alpha) else Color.White.copy(alpha = alpha * 0.7f),
+                                radius = r.dp.toPx(),
+                                center = Offset(size.width * fx + dx, size.height * fy + dy)
+                            )
+                        }
                     }
                 }
 

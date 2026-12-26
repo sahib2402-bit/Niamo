@@ -134,6 +134,7 @@ fun ApkActionWorkspaceScreen(
     var hashResult by remember { mutableStateOf<FileChecksums?>(null) }
     var showCloneDialog by remember { mutableStateOf(false) }
     var showNativeCloneDialog by remember { mutableStateOf(false) }
+    var showFunctionsDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(apkFile.absolutePath, installedPackageName) {
         loading = true
@@ -384,6 +385,45 @@ fun ApkActionWorkspaceScreen(
         )
     }
 
+    if (showFunctionsDialog) {
+        com.niamo.nmanager.ui.components.ApkFunctionsMenuDialog(
+            apkName = apkFile.name,
+            onAction = { action ->
+                when (action) {
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.SIGN_APK ->
+                        viewModel.openViewer(ActiveViewer.ApkSignerTool(apkFile))
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.CLONE_APK ->
+                        showNativeCloneDialog = true
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.OPTIMIZE_APK ->
+                        viewModel.openViewer(ActiveViewer.OptimizeApkTool(apkFile))
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.AUTO_SMALI_PATCHER ->
+                        viewModel.openViewer(ActiveViewer.AutoSmaliPatcher(apkFile))
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.DEX_REDIVISION ->
+                        viewModel.openViewer(ActiveViewer.MultiDexActions(apkFile, report?.dexFiles?.map { it.path } ?: emptyList()))
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.DEX_ANTI_CONFUSION,
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.DECRYPT_DEX_STRINGS ->
+                        viewModel.openViewer(ActiveViewer.EncryptedDexInspector(apkFile))
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.RESOURCES_CONFUSION,
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.RESOURCES_ANTI_CONFUSION,
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.RESOURCES_MINIFICATION,
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.XML_TRANSLATION_MODE ->
+                        viewModel.openViewer(ActiveViewer.ApkInspector(apkFile, initialTab = 2))
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.XML_BATCH_REPLACEMENT ->
+                        viewModel.openViewer(ActiveViewer.ManifestEditor(apkFile))
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.SIGNATURE_VERIFICATION_AUDIT ->
+                        viewModel.openViewer(ActiveViewer.SignatureVerificationManager(apkFile))
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.APK_DATA_MULTIPLEXING ->
+                        viewModel.openViewer(ActiveViewer.ArchiveViewer(apkFile))
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.INJECT_DOCUMENTS_PROVIDER ->
+                        viewModel.openViewer(ActiveViewer.DocumentsProviders)
+                    com.niamo.nmanager.ui.components.ApkFunctionAction.INJECT_LOGGING ->
+                        viewModel.openViewer(ActiveViewer.ApkInspector(apkFile, initialTab = 0))
+                }
+            },
+            onDismiss = { showFunctionsDialog = false }
+        )
+    }
+
     if (showMoreSheet) {
         ModalBottomSheet(onDismissRequest = { showMoreSheet = false }) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -391,6 +431,9 @@ fun ApkActionWorkspaceScreen(
                 Text("N Manager Professional Engineering Menu", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(10.dp))
                 val moreItems: List<Triple<String, androidx.compose.ui.graphics.vector.ImageVector, () -> Unit>> = listOf(
+                    Triple("APK Functions Menu", Icons.Default.Build, {
+                        showMoreSheet = false; showFunctionsDialog = true
+                    }),
                     Triple("Certificate Information", Icons.Default.VerifiedUser, {
                         showMoreSheet = false; viewModel.openViewer(ActiveViewer.SignatureViewer(apkFile))
                     }),

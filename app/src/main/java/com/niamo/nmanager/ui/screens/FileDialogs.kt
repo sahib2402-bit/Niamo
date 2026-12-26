@@ -55,6 +55,7 @@ import com.niamo.nmanager.filesystem.FileEntry
 import com.niamo.nmanager.filesystem.FileManagerRepository
 import com.niamo.nmanager.filesystem.FileSignatureResult
 import com.niamo.nmanager.filesystem.HashAndCryptoUtils
+import com.niamo.nmanager.settings.LocalNStrings
 import com.niamo.nmanager.ui.theme.JetBrainsMonoFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -69,6 +70,7 @@ fun CreateEntryDialog(
     onConfirm: (String) -> Unit
 ) {
     var name by remember { mutableStateOf(initialValue) }
+    val strings = LocalNStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -89,11 +91,11 @@ fun CreateEntryDialog(
                 enabled = name.isNotBlank(),
                 modifier = Modifier.testTag("create_entry_confirm")
             ) {
-                Text("Create")
+                Text(strings.ok)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
 }
@@ -105,14 +107,15 @@ fun RenameDialog(
     onConfirm: (String) -> Unit
 ) {
     var name by remember { mutableStateOf(currentName) }
+    val strings = LocalNStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rename") },
+        title = { Text(strings.rename) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("New Name") },
+                label = { Text(strings.rename) },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -124,10 +127,10 @@ fun RenameDialog(
                 onClick = { if (name.isNotBlank()) onConfirm(name.trim()) },
                 enabled = name.isNotBlank(),
                 modifier = Modifier.testTag("rename_confirm")
-            ) { Text("Rename") }
+            ) { Text(strings.rename) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
 }
@@ -140,16 +143,17 @@ fun ConfirmDeleteDialog(
     onConfirm: (permanent: Boolean) -> Unit
 ) {
     var permanent by remember { mutableStateOf(!moveToTrashDefault) }
+    val strings = LocalNStrings.current
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
             Icon(
                 Icons.Default.Warning,
-                contentDescription = "Delete warning",
+                contentDescription = strings.warningTitle,
                 tint = MaterialTheme.colorScheme.error
             )
         },
-        title = { Text("Delete ${entries.size} item(s)?") },
+        title = { Text("${strings.delete} (${entries.size})") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -171,11 +175,11 @@ fun ConfirmDeleteDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.testTag("confirm_delete_button")
             ) {
-                Text(if (permanent) "Delete Permanently" else "Move to Trash")
+                Text(strings.delete)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(strings.cancel) }
         }
     )
 }

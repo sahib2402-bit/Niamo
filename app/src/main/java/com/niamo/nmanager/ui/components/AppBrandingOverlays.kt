@@ -74,19 +74,19 @@ fun NManagerLogoImage(
         Image(
             painter = painterResource(id = design.drawableRes),
             contentDescription = contentDescription,
-            contentScale = ContentScale.Crop,
+            contentScale = ContentScale.Fit,
             modifier = modifier
         )
     } else {
         Box(
-            modifier = modifier.background(MaterialTheme.colorScheme.primaryContainer),
+            modifier = modifier,
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 Icons.Default.Android,
                 contentDescription = contentDescription,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.fillMaxSize(0.58f)
+                modifier = Modifier.fillMaxSize(0.82f)
             )
         }
     }

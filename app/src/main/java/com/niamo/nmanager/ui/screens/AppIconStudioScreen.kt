@@ -124,10 +124,8 @@ fun AppIconStudioScreen(viewModel: NManagerViewModel) {
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             Box(
-                                modifier = Modifier
-                                    .size(84.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .border(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+                                modifier = Modifier.size(84.dp),
+                                contentAlignment = Alignment.Center
                             ) {
                                 NManagerLogoImage(
                                     logoId = pendingLogoId,

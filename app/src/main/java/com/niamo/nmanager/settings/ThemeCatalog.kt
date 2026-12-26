@@ -156,7 +156,22 @@ object ThemeCatalog {
         // 41. Cyber Aqua (New)
         NManagerThemeDefinition("cyber_aqua", "Cyber Aqua", "Dark", true, 0xFF22D3EE, 0xFFA855F7, 0xFF041016, 0xFF081B24, 0xFF0E2936, 0xFF06151C, 0xFF113140, 0xFFE4FAFF, 0xFF83C0CE, 0xFF1E576B, 0xFF133B4A, 0xFF020B0F),
         // 42. Ultraviolet Core (New)
-        NManagerThemeDefinition("ultraviolet_core", "Ultraviolet Core", "Vibrant", true, 0xFF9333EA, 0xFF38BDF8, 0xFF0A0618, 0xFF130B29, 0xFF1E123D, 0xFF0F0921, 0xFF221445, 0xFFF5EEFF, 0xFFB8A2DB, 0xFF472B80, 0xFF301C59, 0xFF060410)
+        NManagerThemeDefinition("ultraviolet_core", "Ultraviolet Core", "Vibrant", true, 0xFF9333EA, 0xFF38BDF8, 0xFF0A0618, 0xFF130B29, 0xFF1E123D, 0xFF0F0921, 0xFF221445, 0xFFF5EEFF, 0xFFB8A2DB, 0xFF472B80, 0xFF301C59, 0xFF060410),
+        // 14 Brand-New Premium Edition Themes
+        NManagerThemeDefinition("minimal_white_pro", "Minimal White", "Premium", false, 0xFF111827, 0xFF4B5563, 0xFFFFFFFF, 0xFFFAFAFA, 0xFFF1F5F9, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF0F172A, 0xFF64748B, 0xFFE2E8F0, 0xFFF1F5F9, 0xFFF8FAFC),
+        NManagerThemeDefinition("midnight_black_pro", "Midnight Black", "Premium", true, 0xFF60A5FA, 0xFF38BDF8, 0xFF030407, 0xFF0B0D14, 0xFF121622, 0xFF07090E, 0xFF161A28, 0xFFF1F5F9, 0xFF94A3B8, 0xFF232A3E, 0xFF161B29, 0xFF020305),
+        NManagerThemeDefinition("royal_obsidian", "Royal Obsidian", "Luxury", true, 0xFF8B5CF6, 0xFFD4AF37, 0xFF09070F, 0xFF120E1D, 0xFF1D172E, 0xFF0D0A16, 0xFF221B36, 0xFFF5F3FF, 0xFFB6ABC9, 0xFF3D315C, 0xFF28203F, 0xFF06050B),
+        NManagerThemeDefinition("frosted_glass_pro", "Frosted Glass Pro", "Glass", false, 0xFF0284C7, 0xFF6366F1, 0xFFEEF2F9, 0xFFF8FAFE, 0xFFE2E8F4, 0xFFF5F8FD, 0xFFFFFFFF, 0xFF0F172A, 0xFF475569, 0xFFCBD5E1, 0xFFE2E8F0, 0xFFEBF0F7),
+        NManagerThemeDefinition("champagne_gold_pro", "Champagne Gold", "Luxury", true, 0xFFEAB308, 0xFFFDE68A, 0xFF12100B, 0xFF1C1810, 0xFF272116, 0xFF16130D, 0xFF2E271A, 0xFFFEF9E7, 0xFFCBBBA0, 0xFF544730, 0xFF382F1F, 0xFF0B0A07),
+        NManagerThemeDefinition("arctic_silver", "Arctic Silver", "Minimal", false, 0xFF334155, 0xFF64748B, 0xFFF1F5F9, 0xFFF8FAFC, 0xFFE2E8F0, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF0F172A, 0xFF475569, 0xFFCBD5E1, 0xFFDEE5EE, 0xFFEAF0F6),
+        NManagerThemeDefinition("deep_ocean_pro", "Deep Ocean", "Nature", true, 0xFF0EA5E9, 0xFF2DD4BF, 0xFF03111B, 0xFF071D2C, 0xFF0D2B40, 0xFF051724, 0xFF10324A, 0xFFE0F2FE, 0xFF7FB3CE, 0xFF1E4C6B, 0xFF12344B, 0xFF020B12),
+        NManagerThemeDefinition("emerald_classic", "Emerald Classic", "Nature", true, 0xFF059669, 0xFF34D399, 0xFF071410, 0xFF0D211A, 0xFF153026, 0xFF0A1B15, 0xFF18382D, 0xFFECFDF5, 0xFF8CC4AD, 0xFF215241, 0xFF163A2E, 0xFF040E0B),
+        NManagerThemeDefinition("burgundy_luxury", "Burgundy Luxury", "Luxury", true, 0xFFE11D48, 0xFFFDA4AF, 0xFF18070D, 0xFF240D15, 0xFF33141F, 0xFF1D0911, 0xFF3A1824, 0xFFFFF1F2, 0xFFD99BA6, 0xFF662436, 0xFF471825, 0xFF100509),
+        NManagerThemeDefinition("carbon_graphite", "Carbon Graphite", "Minimal", true, 0xFF38BDF8, 0xFF94A3B8, 0xFF121316, 0xFF1A1C20, 0xFF25282E, 0xFF16181C, 0xFF292D34, 0xFFF1F5F9, 0xFF94A3B8, 0xFF3A3F4A, 0xFF262A32, 0xFF0D0E10),
+        NManagerThemeDefinition("soft_lavender_pro", "Soft Lavender", "Light", false, 0xFF7C3AED, 0xFFA78BFA, 0xFFF8F5FF, 0xFFFFFFFF, 0xFFEEE8FD, 0xFFFCFaff, 0xFFFFFFFF, 0xFF241642, 0xFF6B5B8E, 0xFFD8CDF2, 0xFFEBE4FA, 0xFFF4F0FC),
+        NManagerThemeDefinition("modern_classic", "Modern Classic", "Modern", false, 0xFF1D4ED8, 0xFF3B82F6, 0xFFF7F8FA, 0xFFFFFFFF, 0xFFECeff4, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF111827, 0xFF4B5563, 0xFFD1D5DB, 0xFFE5E7EB, 0xFFF3F4F6),
+        NManagerThemeDefinition("minimal_monochrome", "Minimal Monochrome", "Minimal", false, 0xFF000000, 0xFF525252, 0xFFFAFAFA, 0xFFFFFFFF, 0xFFEEEEEE, 0xFFFFFFFF, 0xFFFFFFFF, 0xFF0A0A0A, 0xFF525252, 0xFFD4D4D4, 0xFFE5E5E5, 0xFFF5F5F5),
+        NManagerThemeDefinition("premium_dark_glass", "Premium Dark Glass", "Glass", true, 0xFFA78BFA, 0xFF38BDF8, 0xFF0D1017, 0xFF151A25, 0xFF1F2636, 0xFF11151E, 0xFF242C3E, 0xFFF8FAFC, 0xFF9AA7BC, 0xFF3A4661, 0xFF273044, 0xFF090C11)
     )
 
     fun resolveTheme(

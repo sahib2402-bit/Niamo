@@ -82,6 +82,7 @@ import com.example.MainActivity
 import com.example.R
 import com.niamo.nmanager.navigation.ActiveViewer
 import com.niamo.nmanager.navigation.ProtectionMode
+import com.niamo.nmanager.settings.LocalNStrings
 import com.niamo.nmanager.ui.NManagerViewModel
 import com.niamo.nmanager.ui.components.VipBadgeChip
 import com.niamo.nmanager.ui.theme.NManagerMotion
@@ -120,6 +121,7 @@ private data class ToolCardSpec(
 fun ToolsHubScreen(viewModel: NManagerViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val strings = LocalNStrings.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val vipStatus by VipManager.status.collectAsStateWithLifecycle()
     val vipIsActive = remember(vipStatus) { VipManager.isVipActiveNow(vipStatus) }
@@ -191,12 +193,21 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
         }
     }
 
-    val allTools = remember {
+    fun ToolCategory.localizedLabel(): String = when (this) {
+        ToolCategory.ALL -> strings.catAll
+        ToolCategory.WEB_OCR -> strings.catWebOcr
+        ToolCategory.EDITORS -> strings.catEditors
+        ToolCategory.STORAGE_APPS -> strings.catStorageApps
+        ToolCategory.SECURITY -> strings.catSecurity
+        ToolCategory.UTILITIES -> strings.catUtilities
+    }
+
+    val allTools = remember(strings) {
         listOf(
             // Web & OCR
             ToolCardSpec(
                 id = "web_preview_studio",
-                title = "Web Preview Studio",
+                title = strings.toolWebPreview,
                 subtitle = "HTML/CSS/JS live reload, multi-page projects, responsive inspector & JS console",
                 category = ToolCategory.WEB_OCR,
                 badge = "New",
@@ -205,7 +216,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "offline_ocr",
-                title = "Offline OCR",
+                title = strings.toolOfflineOcr,
                 subtitle = "Extract text from images offline (Latin, Chinese, Devanagari, Japanese, Korean)",
                 category = ToolCategory.WEB_OCR,
                 badge = "Offline",
@@ -214,7 +225,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "html_viewer",
-                title = "HTML Viewer",
+                title = strings.toolHtmlViewer,
                 subtitle = "Preview & edit local .html/.htm files with responsive width & full-screen mode",
                 category = ToolCategory.WEB_OCR,
                 badge = "New",
@@ -223,7 +234,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "n_builder",
-                title = "N Builder",
+                title = strings.nBuilderLabel,
                 subtitle = "HTML/CSS/JS to native Android project ZIP or template APK with icon & splash",
                 category = ToolCategory.WEB_OCR,
                 badge = "New",
@@ -233,8 +244,17 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
 
             // Editors & Modding
             ToolCardSpec(
+                id = "auto_smali_patcher",
+                title = strings.autoSmaliPatcher,
+                subtitle = strings.smaliSubtitle,
+                category = ToolCategory.EDITORS,
+                badge = "New",
+                iconRes = R.drawable.ic_n_code,
+                onClick = { viewModel.openViewer(ActiveViewer.AutoSmaliPatcher()) },
+            ),
+            ToolCardSpec(
                 id = "n_apk_editor",
-                title = "N APK Editor",
+                title = strings.toolNApkEditor,
                 subtitle = "Real binary app name, package ID, version & launcher icon patcher + verification",
                 category = ToolCategory.EDITORS,
                 badge = "Pro",
@@ -244,7 +264,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "dex_smali",
-                title = "DEX & Smali Analyzer",
+                title = strings.toolDexSmali,
                 subtitle = "Multi-DEX Explorer, History, Search, Strings & protected display mask",
                 category = ToolCategory.EDITORS,
                 iconRes = R.drawable.ic_n_code,
@@ -256,7 +276,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "code_editor",
-                title = "Text & Code Editor",
+                title = strings.textEditor,
                 subtitle = "15 languages, syntax highlighting, regex find/replace",
                 category = ToolCategory.EDITORS,
                 iconRes = R.drawable.ic_n_documents,
@@ -268,7 +288,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "hex_editor",
-                title = "Hex Editor",
+                title = strings.hexEditor,
                 subtitle = "4KB streaming binary view, byte search & patching",
                 category = ToolCategory.EDITORS,
                 iconRes = R.drawable.ic_n_hex,
@@ -280,7 +300,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "sqlite_editor",
-                title = "SQLite Editor",
+                title = strings.sqliteEditor,
                 subtitle = "Tables, schema, rows, parameterized queries & CSV export",
                 category = ToolCategory.EDITORS,
                 iconRes = R.drawable.ic_n_database,
@@ -292,7 +312,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "modding_keywords",
-                title = "Modding Keywords",
+                title = strings.moddingKeywords,
                 subtitle = "300+ numbered fictional (Fake) identifiers • Copy & manage",
                 category = ToolCategory.EDITORS,
                 iconRes = R.drawable.ic_n_code,
@@ -310,7 +330,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             // Storage & Apps
             ToolCardSpec(
                 id = "installed_apps",
-                title = "Installed Apps & Extract",
+                title = strings.installedApps,
                 subtitle = "Extract APK, inspect splits, Manifest, DEX & certs",
                 category = ToolCategory.STORAGE_APPS,
                 iconRes = R.drawable.ic_n_android,
@@ -318,7 +338,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "documents_providers",
-                title = "Documents Providers",
+                title = strings.toolDocProviders,
                 subtitle = "Manage real Android SAF mounts & persisted URI permissions",
                 category = ToolCategory.STORAGE_APPS,
                 badge = "New",
@@ -327,7 +347,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "recycle_bin",
-                title = "Recycle Bin",
+                title = strings.recycleBin,
                 subtitle = "Restore deleted files or permanently empty trash storage",
                 category = ToolCategory.STORAGE_APPS,
                 badge = "New",
@@ -336,7 +356,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "n_cleaner",
-                title = "Storage Manager & Cleaner",
+                title = strings.nCleaner,
                 subtitle = "Storage analyzer, duplicates, similar photos, junk & WhatsApp",
                 category = ToolCategory.STORAGE_APPS,
                 iconRes = R.drawable.ic_n_documents,
@@ -344,7 +364,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "archive_manager",
-                title = "Archive Manager",
+                title = strings.archives,
                 subtitle = "ZIP, 7Z, TAR, GZ, BZ2, XZ, ZSTD, LZ4, RAR4",
                 category = ToolCategory.STORAGE_APPS,
                 iconRes = R.drawable.ic_n_archive,
@@ -356,7 +376,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "archive_password_vault",
-                title = "Archive Password Vault",
+                title = strings.toolArchiveVault,
                 subtitle = "AES-256-GCM encrypted offline password store via Keystore",
                 category = ToolCategory.STORAGE_APPS,
                 badge = "New",
@@ -367,7 +387,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             // APK & Security
             ToolCardSpec(
                 id = "n_protection_engine",
-                title = "N Protection Engine",
+                title = strings.toolProtectionEngine,
                 subtitle = "9-module dashboard: R8, DEX2C, VMP, Strings, Resources, Integrity, ELF & Reports",
                 category = ToolCategory.SECURITY,
                 badge = "New",
@@ -376,7 +396,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "n_protection",
-                title = "N Protection & DEX Audit",
+                title = strings.nProtection,
                 subtitle = "Real dexlib2 audit, tailored R8 rules, asset encryption & signing",
                 category = ToolCategory.SECURITY,
                 iconRes = R.drawable.ic_n_android,
@@ -384,7 +404,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "n_threat_scanner",
-                title = "N Threat Scanner",
+                title = strings.nThreatScanner,
                 subtitle = "Local signature & heuristic APK/app scanner & quarantine",
                 category = ToolCategory.SECURITY,
                 iconRes = R.drawable.ic_n_apk,
@@ -392,7 +412,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "apk_inspector",
-                title = "APK Action & Inspector",
+                title = strings.apkFunctions,
                 subtitle = "Manifest, ARSC, Certificates, Signing & Installer",
                 category = ToolCategory.SECURITY,
                 iconRes = R.drawable.ic_n_apk,
@@ -404,7 +424,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "apk_projects",
-                title = "APK Workspaces (7-Tab)",
+                title = strings.apkWorkspaces,
                 subtitle = "Isolated backups, Manifest/Smali editing, rebuilds",
                 category = ToolCategory.SECURITY,
                 iconRes = R.drawable.ic_n_android,
@@ -412,7 +432,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "apk_signer",
-                title = "Sign APK & Keystores",
+                title = strings.signApk,
                 subtitle = "v1/v2/v3 signing, PKCS12 creation & verification",
                 category = ToolCategory.SECURITY,
                 iconRes = R.drawable.ic_n_apk,
@@ -420,7 +440,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "signature_verification_manager",
-                title = "Signature Verification Manager",
+                title = strings.toolSigVerifier,
                 subtitle = "Inspect V1/V2/V3/V4 certs, compare original vs rebuilt APKs & diagnose conflicts",
                 category = ToolCategory.SECURITY,
                 badge = "New",
@@ -429,7 +449,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "encrypted_dex",
-                title = "Encrypted DEX Inspector",
+                title = strings.toolEncryptedDex,
                 subtitle = "Magic, Adler32, Shannon entropy & packer checks",
                 category = ToolCategory.SECURITY,
                 iconRes = R.drawable.ic_n_hex,
@@ -443,7 +463,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             // Utilities & Fun
             ToolCardSpec(
                 id = "file_compare",
-                title = "Compare Toolkit",
+                title = strings.toolCompare,
                 subtitle = "Text, XML, JSON, Binary/Hex, APK & DEX diff",
                 category = ToolCategory.UTILITIES,
                 iconRes = R.drawable.ic_n_compare,
@@ -451,7 +471,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "regex_toolkit",
-                title = "Regex Toolkit",
+                title = strings.toolRegex,
                 subtitle = "Live match highlights, capture groups & presets",
                 category = ToolCategory.UTILITIES,
                 iconRes = R.drawable.ic_n_regex,
@@ -459,7 +479,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "local_terminal",
-                title = "Local Terminal",
+                title = strings.terminalSimulator,
                 subtitle = "User-space shell, history & file commands",
                 category = ToolCategory.UTILITIES,
                 iconRes = R.drawable.ic_n_terminal,
@@ -467,7 +487,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "network_manager",
-                title = "Network Manager",
+                title = strings.remoteManager,
                 subtitle = "Optional FTP, FTPS, SFTP, SMB2/3 & WebDAV",
                 category = ToolCategory.UTILITIES,
                 iconRes = R.drawable.ic_n_network,
@@ -475,7 +495,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "media_viewer",
-                title = "Media & EXIF Viewer",
+                title = strings.toolMediaViewer,
                 subtitle = "Images, SVG, GIF, EXIF, Audio & Video player",
                 category = ToolCategory.UTILITIES,
                 iconRes = R.drawable.ic_n_pictures,
@@ -487,7 +507,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "n_games",
-                title = "N Games (10 Offline)",
+                title = strings.nGames,
                 subtitle = "Tic Tac Toe, Snake, 2048, Minesweeper, Sudoku & more",
                 category = ToolCategory.UTILITIES,
                 iconRes = R.drawable.ic_n_compare,
@@ -496,7 +516,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "n_music",
-                title = "N Music & Dynamic Island",
+                title = strings.nMusic,
                 subtitle = "Offline playlist player with Media3 & notification controls",
                 category = ToolCategory.UTILITIES,
                 iconRes = R.drawable.ic_n_pictures,
@@ -505,7 +525,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "show_fps",
-                title = "Show FPS",
+                title = strings.toolShowFps,
                 subtitle = "Pixel-font RGB floating FPS overlay, live graph & screen-wise history",
                 category = ToolCategory.UTILITIES,
                 badge = "New",
@@ -514,7 +534,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "performance_diagnostics",
-                title = "Performance Diagnostics",
+                title = strings.toolPerfDiagnostics,
                 subtitle = "Real FPS, frame timing, RAM, CPU, startup & memory warnings",
                 category = ToolCategory.UTILITIES,
                 badge = "New",
@@ -523,7 +543,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "n_converter",
-                title = "N Converter",
+                title = strings.toolNConverter,
                 subtitle = "Arbitrary-precision Decimal, Hex, Binary, Octal, 2's Complement, Bit Width & Smali hints",
                 category = ToolCategory.UTILITIES,
                 badge = "New",
@@ -532,7 +552,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             ),
             ToolCardSpec(
                 id = "n_sleep",
-                title = "N Sleep",
+                title = strings.toolNSleep,
                 subtitle = "Real UsageStats screen time, app timers, focus mode, bedtime reminders & CSV/JSON export",
                 category = ToolCategory.UTILITIES,
                 badge = "New",
@@ -583,9 +603,9 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("N Tools Hub", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(strings.toolsHub, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        "Offline-first suite • Long-press any card to pin or add shortcut",
+                        strings.toolsHubSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -595,7 +615,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                     color = MaterialTheme.colorScheme.primaryContainer,
                 ) {
                     Text(
-                        "${filteredTools.size} tools",
+                        "${filteredTools.size} ${strings.tools}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -606,12 +626,12 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search tools and packs…") },
+                placeholder = { Text(strings.searchToolsHint) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                            Icon(Icons.Filled.Close, contentDescription = strings.clear)
                         }
                     }
                 },
@@ -630,7 +650,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = cat },
-                        label = { Text(cat.label, maxLines = 1) },
+                        label = { Text(cat.localizedLabel(), maxLines = 1) },
                         modifier = Modifier.testTag("tools_cat_${cat.name.lowercase()}"),
                     )
                 }
@@ -658,7 +678,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            "Pinned Favorites",
+                            strings.pinnedFavorites,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
@@ -687,12 +707,12 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            "No tools match \"$searchQuery\"",
+                            strings.noResults,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            "Try searching for OCR, Web, APK, DEX, SQLite, Vault, or Trash.",
+                            searchQuery,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -702,7 +722,7 @@ fun ToolsHubScreen(viewModel: NManagerViewModel) {
                 groupedTools.forEach { (category, tools) ->
                     item(span = { GridItemSpan(maxLineSpan) }, key = "header_${category.name}") {
                         Text(
-                            category.label,
+                            category.localizedLabel(),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,

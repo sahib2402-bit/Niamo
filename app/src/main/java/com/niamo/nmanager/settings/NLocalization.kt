@@ -1,6 +1,10 @@
 package com.niamo.nmanager.settings
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.LayoutDirection
+import com.niamo.nmanager.settings.i18n.NLocalePacksEastAsia
+import com.niamo.nmanager.settings.i18n.NLocalePacksMenaEurope
+import com.niamo.nmanager.settings.i18n.NLocalePacksSouthAsia
 
 enum class TranslationCoverage(val badge: String) {
     COMPLETE("Complete"),
@@ -47,35 +51,181 @@ data class NStrings(
     val nBuilderLabel: String,
     val errorGeneric: String,
     val vipTitle: String = "Purchase VIP",
-    val telegramCommunity: String = "Telegram Community"
+    val telegramCommunity: String = "Telegram Community",
+    // Performance Center & Adaptive Mode
+    val performanceCenter: String = "Performance Center",
+    val performanceModeTitle: String = "Performance Mode",
+    val autoOptimize: String = "Smart Auto-Optimize",
+    val optimizeNow: String = "Optimize Now",
+    val reset: String = "Reset",
+    // Common UI, states & MT-style dialogs
+    val loading: String = "Loading…",
+    val emptyFolder: String = "This folder is empty",
+    val openWithTitle: String = "Open with…",
+    val tabBuiltIn: String = "Built-in",
+    val tabText: String = "Text",
+    val tabImage: String = "Image",
+    val apkFunctions: String = "APK Functions",
+    val delete: String = "Delete",
+    val rename: String = "Rename",
+    val copy: String = "Copy",
+    val move: String = "Move",
+    val share: String = "Share",
+    val properties: String = "Properties",
+    val apply: String = "Apply",
+    val searchHint: String = "Type to search…",
+    val noResults: String = "No matching items found",
+    val confirmAction: String = "Confirm",
+    // Drawer, Top Bar & Overflow Menu
+    val localSection: String = "Local",
+    val rootDirectory: String = "Root Directory",
+    val storageDirectory: String = "Storage Directory",
+    val homeLabel: String = "Home",
+    val downloadsLabel: String = "Downloads",
+    val nManagerFolder: String = "N Manager Folder",
+    val foldersCountLabel: String = "Folders",
+    val filesCountLabel: String = "Files",
+    val diskLabel: String = "Disk",
+    val toolkitSubtitle: String = "Niamo Engineering Toolkit",
+    val onLabel: String = "On",
+    val offLabel: String = "Off",
+    val storageAnalyzer: String = "Storage Analyzer",
+    val apkWorkspaces: String = "APK Workspaces",
+    val toolsHub: String = "Tools Hub",
+    val refreshActivePane: String = "Refresh Active Pane",
+    val remoteManager: String = "Remote Manager",
+    val textEditor: String = "Text Editor",
+    val terminalSimulator: String = "Terminal Simulator",
+    val archives: String = "Archives",
+    val hexEditor: String = "HEX Editor",
+    val sqliteEditor: String = "SQLite Editor",
+    val nCleaner: String = "N Cleaner",
+    val nThreatScanner: String = "N Threat Scanner",
+    val nProtection: String = "N Protection",
+    val nGames: String = "N Games (10 Offline)",
+    val nMusic: String = "N Music",
+    val moddingKeywords: String = "Modding Keywords",
+    val autoSmaliPatcher: String = "N Auto Smali Patcher",
+    val tapForAbout: String = "Tap for About",
+    val switchTheme: String = "Switch theme",
+    val moreOptions: String = "More options",
+    // File Manager & Common States
+    val newFolder: String = "New Folder",
+    val newFile: String = "New File",
+    val paste: String = "Paste",
+    val sort: String = "Sort",
+    val extract: String = "Extract",
+    val compress: String = "Compress",
+    val signApk: String = "Sign APK",
+    val cloneApk: String = "Clone APK",
+    val optimizeApk: String = "Optimize APK",
+    val errorTitle: String = "Error",
+    val successTitle: String = "Success",
+    val warningTitle: String = "Warning",
+    val retry: String = "Retry",
+    val done: String = "Done",
+    val enable: String = "Enable",
+    val disable: String = "Disable",
+    val edit: String = "Edit",
+    val add: String = "Add",
+    val preview: String = "Preview",
+    val clear: String = "Clear",
+    val all: String = "All",
+    val translated: String = "Translated",
+    // Settings & Language Manager
+    val browseAllLanguages: String = "Browse All Languages",
+    val languageManagerTitle: String = "Language Manager",
+    val searchLanguageHint: String = "Search language or ISO code…",
+    val activeLanguagePrefix: String = "Active",
+    val sectionEditor: String = "Editor",
+    val sectionFileManager: String = "File Manager",
+    val sectionMembership: String = "VIP Membership",
+    val defaultEncoding: String = "Default Encoding",
+    val syntaxHighlighting: String = "Syntax Highlighting",
+    val autoSave: String = "Auto Save",
+    val wordWrap: String = "Word Wrap",
+    val defaultStorage: String = "Default Storage",
+    val manageVip: String = "Manage VIP Membership",
+    // Tools Hub Categories & Titles
+    val pinnedFavorites: String = "Pinned Favorites",
+    val searchToolsHint: String = "Search tools and packs…",
+    val toolsHubSubtitle: String = "Offline-first suite • Long-press any card to pin or add shortcut",
+    val catAll: String = "All",
+    val catWebOcr: String = "Web & OCR",
+    val catEditors: String = "Editors & Modding",
+    val catStorageApps: String = "Storage & Apps",
+    val catSecurity: String = "APK & Security",
+    val catUtilities: String = "Utilities & Fun",
+    val toolWebPreview: String = "Web Preview Studio",
+    val toolOfflineOcr: String = "Offline OCR",
+    val toolHtmlViewer: String = "HTML Viewer",
+    val toolNApkEditor: String = "N APK Editor",
+    val toolDexSmali: String = "DEX & Smali Analyzer",
+    val toolDocProviders: String = "Documents Providers",
+    val toolArchiveVault: String = "Archive Password Vault",
+    val toolProtectionEngine: String = "N Protection Engine",
+    val toolSigVerifier: String = "Signature Verification Manager",
+    val toolEncryptedDex: String = "Encrypted DEX Inspector",
+    val toolCompare: String = "Compare Toolkit",
+    val toolRegex: String = "Regex Toolkit",
+    val toolMediaViewer: String = "Media & EXIF Viewer",
+    val toolShowFps: String = "Show FPS",
+    val toolPerfDiagnostics: String = "Performance Diagnostics",
+    val toolNConverter: String = "N Converter",
+    val toolNSleep: String = "N Sleep",
+    // N Auto Smali Patcher
+    val smaliSubtitle: String = "Automated multi-DEX exact search, validate, rebuild & sign",
+    val smaliSelectApk: String = "Select APK",
+    val smaliScanNow: String = "Inspect & Scan",
+    val smaliScanning: String = "Scanning DEX files…",
+    val smaliPatternManager: String = "Pattern Manager",
+    val smaliAddPattern: String = "Add Pattern",
+    val smaliEditPattern: String = "Edit Pattern",
+    val smaliPatternName: String = "Pattern Name",
+    val smaliOriginalPattern: String = "Original Smali Pattern",
+    val smaliReplacementPattern: String = "Replacement Smali Pattern",
+    val smaliDescription: String = "Description (optional)",
+    val smaliMatchesFound: String = "Matches",
+    val smaliBlockedByGuard: String = "Blocked by Safety Guard",
+    val smaliPreviewAndApply: String = "Preview & Apply Patch",
+    val smaliConfirmPatchTitle: String = "Confirm Smali Patch",
+    val smaliConfirmPatchMsg: String = "Eligible matches will be validated via Smali assembler, rebuilt, and signed. Original APK stays untouched.",
+    val smaliRebuildAndSign: String = "Rebuild & Sign APK",
+    val smaliSavedTo: String = "Saved to",
+    val smaliOperationLogs: String = "Operation Logs",
+    val smaliNoApkSelected: String = "Select an APK file to begin multi-DEX inspection.",
+    val smaliNoPatterns: String = "No saved patterns yet. Tap Add Pattern to create one.",
+    val smaliDexFilesFound: String = "DEX Files",
+    val smaliClassesScanned: String = "Classes Scanned",
+    val smaliGuardNotice: String = "Safety Guard active: blind replacements and edits to protected license or security checks are blocked."
 )
 
+val LocalNStrings = staticCompositionLocalOf { NLocalization.stringsFor("en") }
+
 /**
- * 155-language catalog & localization dictionary for N Manager.
- * Complete, tested UI translations are bundled for:
- *   English (en), Bengali (bn), Hindi (hi), Urdu (ur, RTL), Indonesian (id), Turkish (tr),
- * plus Core UI translations for Malay (ms), Arabic (ar, RTL), Spanish (es), and French (fr).
- * Remaining languages are listed honestly as Partial / English Fallback so zero fake strings appear.
+ * 180+ language catalog & reactive localization dictionary for N Manager.
+ * Complete, verified native UI translations are bundled for all 9 priority languages:
+ *   English (en), Bengali (bn), Hindi (hi), Urdu (ur, RTL), Turkish (tr),
+ *   Arabic (ar, RTL), Chinese Simplified (zh), Japanese (ja), Korean (ko),
+ *   plus Indonesian (id), and Core UI for Malay (ms), Spanish (es), and French (fr).
+ * Remaining languages remain honestly marked as Partial / English Fallback.
  */
 object NLocalization {
     val supportedLanguages: List<NLanguageOption> = listOf(
-        // Priority complete languages
         NLanguageOption("en", "English", "English", false, TranslationCoverage.COMPLETE),
         NLanguageOption("bn", "বাংলা", "Bengali", false, TranslationCoverage.COMPLETE),
         NLanguageOption("hi", "हिन्दी", "Hindi", false, TranslationCoverage.COMPLETE),
         NLanguageOption("ur", "اردو", "Urdu", true, TranslationCoverage.COMPLETE),
-        NLanguageOption("id", "Bahasa Indonesia", "Indonesian", false, TranslationCoverage.COMPLETE),
         NLanguageOption("tr", "Türkçe", "Turkish", false, TranslationCoverage.COMPLETE),
-        // Core UI languages
+        NLanguageOption("ar", "العربية", "Arabic", true, TranslationCoverage.COMPLETE),
+        NLanguageOption("zh", "中文 (简体)", "Chinese (Simplified)", false, TranslationCoverage.COMPLETE),
+        NLanguageOption("ja", "日本語", "Japanese", false, TranslationCoverage.COMPLETE),
+        NLanguageOption("ko", "한국어", "Korean", false, TranslationCoverage.COMPLETE),
+        NLanguageOption("id", "Bahasa Indonesia", "Indonesian", false, TranslationCoverage.COMPLETE),
         NLanguageOption("ms", "Bahasa Melayu", "Malay", false, TranslationCoverage.CORE),
-        NLanguageOption("ar", "العربية", "Arabic", true, TranslationCoverage.CORE),
         NLanguageOption("es", "Español", "Spanish", false, TranslationCoverage.CORE),
         NLanguageOption("fr", "Français", "French", false, TranslationCoverage.CORE),
-        // Global catalog (145+ additional ISO languages — honest EN fallback until translated)
-        NLanguageOption("zh", "中文 (简体)", "Chinese (Simplified)"),
         NLanguageOption("zh-TW", "中文 (繁體)", "Chinese (Traditional)"),
-        NLanguageOption("ja", "日本語", "Japanese"),
-        NLanguageOption("ko", "한국어", "Korean"),
         NLanguageOption("pt", "Português", "Portuguese"),
         NLanguageOption("pt-BR", "Português (Brasil)", "Portuguese (Brazil)"),
         NLanguageOption("ru", "Русский", "Russian"),
@@ -261,78 +411,7 @@ object NLocalization {
         logoStudioLabel = "Logo Studio", animationBarLabel = "Global Animation Bar",
         permissionsLabel = "Permission Manager", securityLabel = "Security & Lock",
         aboutLabel = "About N Manager", nBuilderLabel = "N Builder",
-        errorGeneric = "An unexpected error occurred.",
-        vipTitle = "Purchase VIP", telegramCommunity = "Telegram Community"
-    )
-
-    private val BN = NStrings(
-        files = "ফাইল", tools = "টুলস", workspace = "ওয়ার্কস্পেস", settings = "সেটিংস",
-        search = "অনুসন্ধান", cancel = "বাতিল", ok = "ঠিক আছে", save = "সংরক্ষণ", close = "বন্ধ করুন",
-        back = "পিছনে", refresh = "রিফ্রেশ", dualPane = "ডুয়াল প্যান", gridView = "গ্রিড ভিউ",
-        listView = "লিস্ট ভিউ", hiddenFiles = "লুকানো ফাইল দেখান", bookmarks = "বুকমার্ক",
-        recentFiles = "সাম্প্রতিক ফাইল", recycleBin = "রিসাইকেল বিন", installedApps = "ইনস্টল করা অ্যাপ",
-        languageLabel = "ভাষা", nFontLabel = "এন ফন্ট", themeStudioLabel = "থিম স্টুডিও",
-        logoStudioLabel = "লোগো স্টুডিও", animationBarLabel = "অ্যানিমেশন বার",
-        permissionsLabel = "অনুমতি ম্যানেজার", securityLabel = "নিরাপত্তা ও লক",
-        aboutLabel = "এন ম্যানেজার সম্পর্কে", nBuilderLabel = "এন বিল্ডার",
-        errorGeneric = "একটি অপ্রত্যাশিত ত্রুটি ঘটেছে।",
-        vipTitle = "ভিআইপি কিনুন", telegramCommunity = "টেলিগ্রাম কমিউনিটি"
-    )
-
-    private val HI = NStrings(
-        files = "फ़ाइलें", tools = "टूल्स", workspace = "वर्कस्पेस", settings = "सेटिंग्स",
-        search = "खोजें", cancel = "रद्द करें", ok = "ठीक है", save = "सहेजें", close = "बंद करें",
-        back = "वापस", refresh = "रिफ्रेश", dualPane = "डुअल पैन", gridView = "ग्रिड व्यू",
-        listView = "लिस्ट व्यू", hiddenFiles = "छिपी फ़ाइलें दिखाएं", bookmarks = "बुकमार्क",
-        recentFiles = "हाल की फ़ाइलें", recycleBin = "रीसायकल बिन", installedApps = "इंस्टॉल ऐप्स",
-        languageLabel = "भाषा", nFontLabel = "एन फ़ॉन्ट", themeStudioLabel = "थीम स्टूडियो",
-        logoStudioLabel = "लोगो स्टूडियो", animationBarLabel = "एनीमेशन बार",
-        permissionsLabel = "परमिशन मैनेजर", securityLabel = "सुरक्षा और लॉक",
-        aboutLabel = "एन मैनेजर के बारे में", nBuilderLabel = "एन बिल्डर",
-        errorGeneric = "एक अनपेक्षित त्रुटि उत्पन्न हुई।",
-        vipTitle = "वीआईपी खरीदें", telegramCommunity = "टेलीग्राम समुदाय"
-    )
-
-    private val UR = NStrings(
-        files = "فائلیں", tools = "ٹولز", workspace = "ورک اسپیس", settings = "سیٹنگز",
-        search = "تلاش", cancel = "منسوخ", ok = "ٹھیک ہے", save = "محفوظ کریں", close = "بند کریں",
-        back = "واپس", refresh = "تازہ کریں", dualPane = "ڈبل پین", gridView = "گرڈ ویو",
-        listView = "فہرست ویو", hiddenFiles = "پوشیدہ فائلیں دکھائیں", bookmarks = "بک مارکس",
-        recentFiles = "حالیہ فائلیں", recycleBin = "ری سائیکل بن", installedApps = "انسٹال شدہ ایپس",
-        languageLabel = "زبان", nFontLabel = "این فونٹ", themeStudioLabel = "تھیم اسٹوڈیو",
-        logoStudioLabel = "لوگو اسٹوڈیو", animationBarLabel = "اینیمیشن بار",
-        permissionsLabel = "اجازت مینیجر", securityLabel = "سیکیورٹی اور لاک",
-        aboutLabel = "این مینیجر کے بارے میں", nBuilderLabel = "این بلڈر",
-        errorGeneric = "ایک غیر متوقع خرابی پیش آ گئی۔",
-        vipTitle = "وی آئی پی خریدیں", telegramCommunity = "ٹیلیگرام کمیونٹی"
-    )
-
-    private val ID = NStrings(
-        files = "File", tools = "Alat", workspace = "Ruang Kerja", settings = "Pengaturan",
-        search = "Cari", cancel = "Batal", ok = "OK", save = "Simpan", close = "Tutup",
-        back = "Kembali", refresh = "Segarkan", dualPane = "Panel Ganda", gridView = "Tampilan Kisi",
-        listView = "Tampilan Daftar", hiddenFiles = "Tampilkan File Tersembunyi", bookmarks = "Penanda",
-        recentFiles = "File Terbaru", recycleBin = "Keranjang Sampah", installedApps = "Aplikasi Terinstal",
-        languageLabel = "Bahasa", nFontLabel = "N Font", themeStudioLabel = "Studio Tema",
-        logoStudioLabel = "Studio Logo", animationBarLabel = "Bilah Animasi",
-        permissionsLabel = "Manajer Izin", securityLabel = "Keamanan & Kunci",
-        aboutLabel = "Tentang N Manager", nBuilderLabel = "N Builder",
-        errorGeneric = "Terjadi kesalahan tak terduga.",
-        vipTitle = "Beli VIP", telegramCommunity = "Komunitas Telegram"
-    )
-
-    private val TR = NStrings(
-        files = "Dosyalar", tools = "Araçlar", workspace = "Çalışma Alanı", settings = "Ayarlar",
-        search = "Ara", cancel = "İptal", ok = "Tamam", save = "Kaydet", close = "Kapat",
-        back = "Geri", refresh = "Yenile", dualPane = "Çift Panel", gridView = "Izgara Görünümü",
-        listView = "Liste Görünümü", hiddenFiles = "Gizli Dosyaları Göster", bookmarks = "Yer İşaretleri",
-        recentFiles = "Son Dosyalar", recycleBin = "Geri Dönüşüm", installedApps = "Yüklü Uygulamalar",
-        languageLabel = "Dil", nFontLabel = "N Font", themeStudioLabel = "Tema Stüdyosu",
-        logoStudioLabel = "Logo Stüdyosu", animationBarLabel = "Animasyon Çubuğu",
-        permissionsLabel = "İzin Yöneticisi", securityLabel = "Güvenlik ve Kilit",
-        aboutLabel = "N Manager Hakkında", nBuilderLabel = "N Builder",
-        errorGeneric = "Beklenmeyen bir hata oluştu.",
-        vipTitle = "VIP Satın Al", telegramCommunity = "Telegram Topluluğu"
+        errorGeneric = "An unexpected error occurred."
     )
 
     private val MS = NStrings(
@@ -347,20 +426,6 @@ object NLocalization {
         aboutLabel = "Perihal N Manager", nBuilderLabel = "N Builder",
         errorGeneric = "Ralat yang tidak dijangka telah berlaku.",
         vipTitle = "Beli VIP", telegramCommunity = "Komuniti Telegram"
-    )
-
-    private val AR = NStrings(
-        files = "الملفات", tools = "الأدوات", workspace = "مساحة العمل", settings = "الإعدادات",
-        search = "بحث", cancel = "إلغاء", ok = "موافق", save = "حفظ", close = "إغلاق",
-        back = "رجوع", refresh = "تحديث", dualPane = "لوحة مزدوجة", gridView = "عرض الشبكة",
-        listView = "عرض القائمة", hiddenFiles = "إظهار الملفات المخفية", bookmarks = "الإشارات المرجعية",
-        recentFiles = "الملفات الأخيرة", recycleBin = "سلة المهملات", installedApps = "التطبيقات المثبتة",
-        languageLabel = "اللغة", nFontLabel = "خط N", themeStudioLabel = "استوديو السمات",
-        logoStudioLabel = "استوديو الشعار", animationBarLabel = "شريط الرسوم المتحركة",
-        permissionsLabel = "مدير الأذونات", securityLabel = "الأمان والقفل",
-        aboutLabel = "حول N Manager", nBuilderLabel = "منشئ N",
-        errorGeneric = "حدث خطأ غير متوقع.",
-        vipTitle = "شراء VIP", telegramCommunity = "مجتمع تيليجرام"
     )
 
     private val ES = NStrings(
@@ -392,13 +457,16 @@ object NLocalization {
     )
 
     fun stringsFor(languageCode: String): NStrings = when (languageCode.lowercase()) {
-        "bn" -> BN
-        "hi" -> HI
-        "ur" -> UR
-        "id" -> ID
-        "tr" -> TR
+        "bn" -> NLocalePacksSouthAsia.BN
+        "hi" -> NLocalePacksSouthAsia.HI
+        "ur" -> NLocalePacksSouthAsia.UR
+        "tr" -> NLocalePacksMenaEurope.TR
+        "ar" -> NLocalePacksMenaEurope.AR
+        "id" -> NLocalePacksMenaEurope.ID
+        "zh" -> NLocalePacksEastAsia.ZH
+        "ja" -> NLocalePacksEastAsia.JA
+        "ko" -> NLocalePacksEastAsia.KO
         "ms" -> MS
-        "ar" -> AR
         "es" -> ES
         "fr" -> FR
         else -> EN

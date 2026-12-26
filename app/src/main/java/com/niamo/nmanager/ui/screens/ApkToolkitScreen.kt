@@ -392,6 +392,7 @@ fun ApkToolkitScreen(apkFile: File, viewModel: NManagerViewModel, initialTab: In
                         Text("No resources.arsc found in this APK.")
                     }
                 } else {
+                    var useHierarchy by remember { mutableStateOf(true) }
                     var resQuery by remember { mutableStateOf("") }
                     var selectedType by remember { mutableStateOf("All") }
                     val types = remember(arsc) { listOf("All") + arsc.entries.map { it.typeName }.distinct().sorted() }
@@ -404,7 +405,30 @@ fun ApkToolkitScreen(apkFile: File, viewModel: NManagerViewModel, initialTab: In
                                     e.idHex.contains(resQuery, true))
                         }.take(500)
                     }
-                    Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(
+                                selected = useHierarchy,
+                                onClick = { useHierarchy = true },
+                                label = { Text("ARSC Tree") },
+                                modifier = Modifier.testTag("arsc_mode_tree")
+                            )
+                            FilterChip(
+                                selected = !useHierarchy,
+                                onClick = { useHierarchy = false },
+                                label = { Text("Flat List") },
+                                modifier = Modifier.testTag("arsc_mode_flat")
+                            )
+                        }
+                        if (useHierarchy) {
+                            com.niamo.nmanager.ui.components.ArscHierarchyBrowser(
+                                arscTable = arsc,
+                                onEntrySelected = { entry ->
+                                    viewModel.showToast("${entry.idHex} ${entry.typeName}/${entry.entryName}")
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedTextField(
                                 value = resQuery,
@@ -454,6 +478,7 @@ fun ApkToolkitScreen(apkFile: File, viewModel: NManagerViewModel, initialTab: In
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                             }
+                        }
                         }
                     }
                 }

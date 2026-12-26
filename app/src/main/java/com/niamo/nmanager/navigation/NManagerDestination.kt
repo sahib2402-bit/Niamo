@@ -83,6 +83,7 @@ sealed interface ActiveViewer {
     data object NFontManager : ActiveViewer
     data object JavaAndroidBuilder : ActiveViewer
     data object PurchaseVip : ActiveViewer
+    data class AutoSmaliPatcher(val initialApkFile: File? = null) : ActiveViewer
 }
 
 enum class ProtectionMode(val title: String, val subtitle: String) {

@@ -435,9 +435,12 @@ object DexSmaliEngine {
         if (query.isBlank()) return@withContext emptyList()
         val hits = mutableListOf<DexSearchHit>()
         val targetInt = if (options.type == DexSearchType.INTEGER) {
-            query.trim().removePrefix("0x").removePrefix("0X").let { cleaned ->
-                if (query.trim().startsWith("0x", ignoreCase = true)) cleaned.toLongOrNull(16)
-                else query.trim().toLongOrNull(10)
+            val trimmed = query.trim()
+            val cleaned = trimmed.removePrefix("0x").removePrefix("0X").removePrefix("#")
+            if (options.isHex || trimmed.startsWith("0x", ignoreCase = true)) {
+                cleaned.toLongOrNull(16)
+            } else {
+                trimmed.toLongOrNull(10)
             }
         } else null
 

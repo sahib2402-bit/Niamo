@@ -111,6 +111,7 @@ import com.niamo.nmanager.settings.LauncherIconBgStyle
 import com.niamo.nmanager.settings.LauncherIconCatalog
 import com.niamo.nmanager.settings.LauncherIconColorPreset
 import com.niamo.nmanager.settings.ListDensity
+import com.niamo.nmanager.settings.LocalNStrings
 import com.niamo.nmanager.settings.ProgressbarAnimationStyle
 import com.niamo.nmanager.settings.SettingsPreferencesRepository
 import com.niamo.nmanager.settings.SortField
@@ -135,6 +136,7 @@ import java.io.File
 fun SettingsScreen(viewModel: NManagerViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val strings = LocalNStrings.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val safMounts by viewModel.safMounts.collectAsStateWithLifecycle()
     val perms by viewModel.permissionSnapshot.collectAsStateWithLifecycle()
@@ -210,10 +212,11 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                     contentDescription = "Active profile avatar",
                     modifier = Modifier.size(44.dp)
                 )
+                val strings = com.niamo.nmanager.settings.LocalNStrings.current
                 Column {
-                    Text(settings.profileName.ifBlank { "Settings" }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(settings.profileName.ifBlank { strings.settings }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        "${activeThemeDef.name} • Icon: $activeLogoLabel",
+                        "${activeThemeDef.name} • ${strings.languageLabel}: ${com.niamo.nmanager.settings.NLocalization.optionFor(settings.languageCode).nativeName}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -472,7 +475,7 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
         // 2b. VIP MEMBERSHIP & TELEGRAM COMMUNITY
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingsCard(title = "VIP Membership", icon = Icons.Default.Security) {
+                SettingsCard(title = strings.sectionMembership, icon = Icons.Default.Security) {
                     Text(
                         when (vipStatus.state) {
                             VipMembershipState.VIP_ACTIVE ->
@@ -492,10 +495,10 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                         onClick = { viewModel.openViewer(ActiveViewer.PurchaseVip) },
                         modifier = Modifier.fillMaxWidth().testTag("settings_open_vip_btn")
                     ) {
-                        Text(if (vipIsActive) "Manage VIP Membership" else "Purchase VIP")
+                        Text(if (vipIsActive) strings.manageVip else strings.vipTitle)
                     }
                 }
-                SettingsCard(title = "Telegram Community", icon = Icons.Default.Info) {
+                SettingsCard(title = strings.telegramCommunity, icon = Icons.Default.Info) {
                     Text(
                         "Join updates, guides, and direct owner support on Telegram.",
                         style = MaterialTheme.typography.bodySmall,
@@ -533,20 +536,20 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
             val currentLangOpt = remember(settings.languageCode) {
                 com.niamo.nmanager.settings.NLocalization.optionFor(settings.languageCode)
             }
-            SettingsCard(title = "Language (${com.niamo.nmanager.settings.NLocalization.supportedLanguages.size} Languages)", icon = Icons.Default.Info) {
+            SettingsCard(title = "${strings.languageLabel} (${com.niamo.nmanager.settings.NLocalization.supportedLanguages.size})", icon = Icons.Default.Info) {
                 Text(
-                    "Active: ${currentLangOpt.nativeName} (${currentLangOpt.code.uppercase()}) • ${currentLangOpt.coverage.badge}. Complete: EN, BN, HI, UR (RTL), ID, TR. Core: MS, AR (RTL), ES, FR.",
+                    "${strings.activeLanguagePrefix}: ${currentLangOpt.nativeName} (${currentLangOpt.code.uppercase()}) • ${currentLangOpt.coverage.badge}. Complete: EN, BN, HI, UR (RTL), TR, AR (RTL), ZH, JA, KO, ID.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    com.niamo.nmanager.settings.NLocalization.supportedLanguages.take(6).forEach { lang ->
+                    com.niamo.nmanager.settings.NLocalization.supportedLanguages.take(9).forEach { lang ->
                         FilterChip(
                             selected = settings.languageCode == lang.code,
                             onClick = {
                                 scope.launch {
                                     viewModel.settingsRepo.update { it.copy(languageCode = lang.code) }
-                                    viewModel.showToast("Language: ${lang.englishName}")
+                                    viewModel.showToast("${strings.languageLabel}: ${lang.nativeName}")
                                 }
                             },
                             label = { Text("${lang.nativeName} (${lang.code.uppercase()})") },
@@ -558,7 +561,7 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                     onClick = { showAllLangs = true },
                     modifier = Modifier.fillMaxWidth().testTag("settings_open_lang_manager_btn")
                 ) {
-                    Text("Browse All ${com.niamo.nmanager.settings.NLocalization.supportedLanguages.size} Languages")
+                    Text("${strings.browseAllLanguages} (${com.niamo.nmanager.settings.NLocalization.supportedLanguages.size})")
                 }
             }
             if (showAllLangs) {
@@ -568,7 +571,7 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                     onSelect = { lang ->
                         scope.launch {
                             viewModel.settingsRepo.update { it.copy(languageCode = lang.code) }
-                            viewModel.showToast("Language: ${lang.englishName} (${lang.coverage.badge})")
+                            viewModel.showToast("${strings.languageLabel}: ${lang.nativeName} (${lang.coverage.badge})")
                         }
                     }
                 )
@@ -577,8 +580,8 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
 
         // 3. EDITOR
         item {
-            SettingsCard(title = "Editor", icon = Icons.Default.Code) {
-                Text("Default Encoding", style = MaterialTheme.typography.titleSmall)
+            SettingsCard(title = strings.sectionEditor, icon = Icons.Default.Code) {
+                Text(strings.defaultEncoding, style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("UTF-8", "UTF-16LE", "ISO-8859-1", "US-ASCII").forEach { enc ->
                         FilterChip(
@@ -588,7 +591,7 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                         )
                     }
                 }
-                SettingSwitchRow("Syntax Highlighting", settings.editorSyntaxHighlighting) { checked ->
+                SettingSwitchRow(strings.syntaxHighlighting, settings.editorSyntaxHighlighting) { checked ->
                     scope.launch { viewModel.settingsRepo.update { it.copy(editorSyntaxHighlighting = checked) } }
                 }
                 Text("Font Size: ${settings.editorFontSizeSp} sp", style = MaterialTheme.typography.titleSmall)
@@ -597,10 +600,10 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
                     onValueChange = { v -> scope.launch { viewModel.settingsRepo.update { it.copy(editorFontSizeSp = v.toInt()) } } },
                     valueRange = 9f..24f
                 )
-                SettingSwitchRow("Auto Save", settings.editorAutoSave) { checked ->
+                SettingSwitchRow(strings.autoSave, settings.editorAutoSave) { checked ->
                     scope.launch { viewModel.settingsRepo.update { it.copy(editorAutoSave = checked) } }
                 }
-                SettingSwitchRow("Word Wrap", settings.editorWordWrap) { checked ->
+                SettingSwitchRow(strings.wordWrap, settings.editorWordWrap) { checked ->
                     scope.launch { viewModel.settingsRepo.update { it.copy(editorWordWrap = checked) } }
                 }
             }
@@ -608,8 +611,8 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
 
         // 4. FILE MANAGER
         item {
-            SettingsCard(title = "File Manager", icon = Icons.Default.FolderOpen) {
-                Text("Default Storage", style = MaterialTheme.typography.titleSmall)
+            SettingsCard(title = strings.sectionFileManager, icon = Icons.Default.FolderOpen) {
+                Text(strings.defaultStorage, style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Internal Storage", "Workspace", "Downloads", "Root Directory").forEach { mode ->
                         FilterChip(
@@ -866,11 +869,46 @@ fun SettingsScreen(viewModel: NManagerViewModel) {
 
         // 6.5 PERFORMANCE & DIAGNOSTICS
         item {
+            val strings = com.niamo.nmanager.settings.LocalNStrings.current
             val memSnap = remember(context) { CrashLogManager.inspectMemory(context) }
-            SettingsCard(title = "Performance & Diagnostics", icon = Icons.Default.Speed) {
+            val currentPerfMode = remember(settings.performanceMode) {
+                com.niamo.nmanager.performance.PerformanceMode.fromStored(settings.performanceMode)
+            }
+            SettingsCard(title = strings.performanceCenter, icon = Icons.Default.Speed) {
+                Text(strings.performanceModeTitle, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    com.niamo.nmanager.performance.PerformanceMode.entries.forEach { mode ->
+                        androidx.compose.material3.FilterChip(
+                            selected = currentPerfMode == mode,
+                            onClick = {
+                                scope.launch { viewModel.settingsRepo.update { it.copy(performanceMode = mode.id) } }
+                            },
+                            label = { Text(mode.shortLabel, maxLines = 1) },
+                            modifier = Modifier.weight(1f).testTag("settings_perf_mode_${mode.name.lowercase()}")
+                        )
+                    }
+                }
+                Text(
+                    currentPerfMode.summary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                SettingSwitchRow(strings.autoOptimize, settings.autoOptimizeEnabled) { checked ->
+                    scope.launch { viewModel.settingsRepo.update { it.copy(autoOptimizeEnabled = checked) } }
+                }
                 SettingSwitchRow("Reduce Animations (Low-End Mode)", settings.reduceAnimations) { checked ->
                     scope.launch { viewModel.settingsRepo.update { it.copy(reduceAnimations = checked) } }
                 }
+                SettingsNavRow(
+                    icon = Icons.Default.Speed,
+                    title = strings.performanceCenter,
+                    subtitle = "Live FPS, jank, RAM/CPU, thermal & optimization report",
+                    testTag = "settings_open_perf_center",
+                    onClick = { viewModel.openViewer(ActiveViewer.PerformanceDiagnostics) }
+                )
                 Text(
                     "Heap: ${memSnap.usedHeapMb}/${memSnap.maxHeapMb} MB • System RAM free: ${memSnap.freeSystemMb}/${memSnap.totalSystemMb} MB • LowRAM=${memSnap.isLowRamDevice}",
                     style = MaterialTheme.typography.labelSmall,

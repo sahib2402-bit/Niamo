@@ -113,12 +113,14 @@ fun DexSearchDialog(
 ) {
     var query by remember { mutableStateOf(initialOptions.query) }
     var path by remember { mutableStateOf(initialOptions.path.ifBlank { "/" }) }
+    var showExcludeList by remember { mutableStateOf(initialOptions.excludeList.isNotBlank()) }
     var excludeList by remember { mutableStateOf(initialOptions.excludeList) }
     var searchType by remember { mutableStateOf(initialOptions.type) }
     var subdirs by remember { mutableStateOf(initialOptions.searchSubdirectories) }
     var matchCase by remember { mutableStateOf(initialOptions.matchCase) }
     var regex by remember { mutableStateOf(initialOptions.regex) }
     var exactlyMatch by remember { mutableStateOf(initialOptions.exactlyMatch) }
+    var isHex by remember { mutableStateOf(initialOptions.isHex) }
 
     var showTypeMenu by remember { mutableStateOf(false) }
     var showHistoryMenu by remember { mutableStateOf(false) }
@@ -126,7 +128,7 @@ fun DexSearchDialog(
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             color = DexEditorPalette.DialogBg,
-            shape = RoundedCornerShape(6.dp),
+            shape = RoundedCornerShape(10.dp),
             tonalElevation = 8.dp,
             modifier = Modifier.fillMaxWidth().testTag("dex_search_dialog")
         ) {
@@ -179,22 +181,47 @@ fun DexSearchDialog(
                         }
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Path", color = DexEditorPalette.TextSecondary, fontSize = 12.sp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { showExcludeList = !showExcludeList }
+                            .padding(horizontal = 4.dp)
+                            .testTag("dex_search_exclude_toggle")
+                    ) {
+                        Checkbox(
+                            checked = showExcludeList,
+                            onCheckedChange = { showExcludeList = it },
+                            colors = CheckboxDefaults.colors(checkedColor = DexEditorPalette.AccentBlue)
+                        )
+                        Text("Exclude list", color = DexEditorPalette.AccentBlue, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
                 OutlinedTextField(
                     value = path,
                     onValueChange = { path = it },
-                    label = { Text("Path") },
+                    placeholder = { Text("/") },
                     singleLine = true,
                     colors = dexTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().testTag("dex_search_path_input")
                 )
-                OutlinedTextField(
-                    value = excludeList,
-                    onValueChange = { excludeList = it },
-                    label = { Text("Exclude list (comma separated)") },
-                    singleLine = true,
-                    colors = dexTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (showExcludeList) {
+                    OutlinedTextField(
+                        value = excludeList,
+                        onValueChange = { excludeList = it },
+                        label = { Text("Exclude list (comma separated)") },
+                        singleLine = true,
+                        colors = dexTextFieldColors(),
+                        modifier = Modifier.fillMaxWidth().testTag("dex_search_exclude_input")
+                    )
+                }
                 Box {
                     Row(
                         modifier = Modifier
@@ -202,13 +229,14 @@ fun DexSearchDialog(
                             .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .clickable { showTypeMenu = true }
-                            .padding(horizontal = 4.dp),
+                            .padding(horizontal = 4.dp)
+                            .testTag("dex_search_type_btn"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
-                            Text("Search type", color = DexEditorPalette.TextSecondary, fontSize = 11.sp)
-                            Text(searchType.label, color = DexEditorPalette.TextPrimary, fontSize = 15.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Search type", color = DexEditorPalette.TextSecondary, fontSize = 13.sp)
+                            Text(searchType.label, color = DexEditorPalette.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Icon(Icons.Default.ArrowDropDown, contentDescription = "Choose search type", tint = DexEditorPalette.TextSecondary)
                     }
@@ -235,9 +263,13 @@ fun DexSearchDialog(
                 }
                 HorizontalDivider(color = DexEditorPalette.Divider)
                 DexDialogCheckbox("Search subdirectories", subdirs) { subdirs = it }
-                DexDialogCheckbox("Match case", matchCase) { matchCase = it }
-                DexDialogCheckbox("Regex", regex) { regex = it }
-                DexDialogCheckbox("Exactly match", exactlyMatch) { exactlyMatch = it }
+                if (searchType == DexSearchType.INTEGER) {
+                    DexDialogCheckbox("Hex", isHex) { isHex = it }
+                } else {
+                    DexDialogCheckbox("Match case", matchCase) { matchCase = it }
+                    DexDialogCheckbox("Regex", regex) { regex = it }
+                    DexDialogCheckbox("Exactly match", exactlyMatch) { exactlyMatch = it }
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -253,12 +285,13 @@ fun DexSearchDialog(
                                 DexSearchOptions(
                                     query = query,
                                     path = path.ifBlank { "/" },
-                                    excludeList = excludeList,
+                                    excludeList = if (showExcludeList) excludeList else "",
                                     type = searchType,
                                     searchSubdirectories = subdirs,
                                     matchCase = matchCase,
                                     regex = regex,
-                                    exactlyMatch = exactlyMatch
+                                    exactlyMatch = exactlyMatch,
+                                    isHex = isHex
                                 )
                             )
                         },

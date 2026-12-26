@@ -139,6 +139,7 @@ import com.niamo.nmanager.ui.screens.MediaViewerScreen
 import com.niamo.nmanager.ui.screens.DecompileP4iripScreen
 import com.niamo.nmanager.ui.screens.ModdingKeywordsScreen
 import com.niamo.nmanager.ui.screens.NApkEditorScreen
+import com.niamo.nmanager.ui.screens.NAutoSmaliPatcherScreen
 import com.niamo.nmanager.ui.screens.NCleanerScreen
 import com.niamo.nmanager.ui.screens.NGamesHubScreen
 import com.niamo.nmanager.ui.screens.NMusicSettingsScreen
@@ -336,8 +337,32 @@ fun NManagerRoot(
         viewModel.selectTopSection(TopSection.FILES)
     }
 
-    val reducedMotion = remember(context, settings.reduceAnimations) {
-        NManagerMotion.shouldReduceAnimations(context, settings.reduceAnimations)
+    val activePerfMode = remember(settings.performanceMode) {
+        com.niamo.nmanager.performance.PerformanceMode.fromStored(settings.performanceMode)
+    }
+    val perfSnapForPolicy by PerformanceMonitor.snapshot.collectAsStateWithLifecycle()
+    val activePerfPolicy = remember(
+        activePerfMode,
+        settings.autoOptimizeEnabled,
+        settings.reduceAnimations,
+        perfSnapForPolicy.isLowMemory,
+        perfSnapForPolicy.deviceHealth.thermalSeverity,
+        perfSnapForPolicy.activeBackgroundTasks
+    ) {
+        val isLowRam = NManagerMotion.shouldReduceAnimations(context, false)
+        com.niamo.nmanager.performance.PerformanceManager.updateConfiguration(
+            mode = activePerfMode,
+            autoOptimize = settings.autoOptimizeEnabled,
+            userReduceAnimations = settings.reduceAnimations,
+            systemAnimatorZero = false,
+            isLowRamDevice = isLowRam,
+            isThermalSevere = (perfSnapForPolicy.deviceHealth.thermalSeverity ?: 0) >= 3,
+            isMemoryPressure = perfSnapForPolicy.isLowMemory,
+            isHeavyTaskActive = PerformanceMonitor.isBuildingApk() || perfSnapForPolicy.activeBackgroundTasks > 0
+        )
+    }
+    val reducedMotion = remember(context, settings.reduceAnimations, activePerfPolicy.reduceAnimations) {
+        activePerfPolicy.reduceAnimations || NManagerMotion.shouldReduceAnimations(context, settings.reduceAnimations)
     }
 
     val currentScreenName = remember(activeViewer, topSection) {
@@ -370,6 +395,9 @@ fun NManagerRoot(
     val activeCustomFontFamily = remember(settings.selectedFontId, settings.customFontPath) {
         com.niamo.nmanager.settings.NFontCatalog.resolveFontFamily(settings.selectedFontId, settings.customFontPath)
     }
+    val activeStrings = remember(settings.languageCode) {
+        com.niamo.nmanager.settings.NLocalization.stringsFor(settings.languageCode)
+    }
     val activeLayoutDirection = remember(settings.languageCode) {
         com.niamo.nmanager.settings.NLocalization.layoutDirectionFor(settings.languageCode)
     }
@@ -398,6 +426,8 @@ fun NManagerRoot(
     ) {
         CompositionLocalProvider(
             LocalReduceAnimations provides reducedMotion,
+            com.niamo.nmanager.performance.LocalPerformancePolicy provides activePerfPolicy,
+            com.niamo.nmanager.settings.LocalNStrings provides activeStrings,
             com.niamo.nmanager.ui.components.LocalGlobalAnimationConfig provides activeGlobalAnimConfig,
             androidx.compose.ui.platform.LocalLayoutDirection provides activeLayoutDirection
         ) {
@@ -452,7 +482,7 @@ fun NManagerRoot(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        "${vipStatus.state.badgeLabel} • Tap for About",
+                                        "${vipStatus.state.badgeLabel} • ${activeStrings.tapForAbout}",
                                         fontSize = 11.5.sp,
                                         color = if (vipIsActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.testTag("drawer_membership_label")
@@ -476,18 +506,18 @@ fun NManagerRoot(
                                 },
                                 modifier = Modifier.testTag("drawer_theme_toggle")
                             ) {
-                                Icon(Icons.Default.WbSunny, contentDescription = "Switch theme")
+                                Icon(Icons.Default.WbSunny, contentDescription = activeStrings.switchTheme)
                             }
                             Box {
                                 IconButton(onClick = { showDrawerHeaderMenu = true }) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "Drawer options")
+                                    Icon(Icons.Default.MoreVert, contentDescription = activeStrings.moreOptions)
                                 }
                                 DropdownMenu(
                                     expanded = showDrawerHeaderMenu,
                                     onDismissRequest = { showDrawerHeaderMenu = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Settings") },
+                                        text = { Text(activeStrings.settings) },
                                         onClick = {
                                             showDrawerHeaderMenu = false
                                             closeDrawerAndRun {
@@ -497,7 +527,7 @@ fun NManagerRoot(
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("About N Manager") },
+                                        text = { Text(activeStrings.aboutLabel) },
                                         onClick = {
                                             showDrawerHeaderMenu = false
                                             closeDrawerAndRun { showAboutDialog = true }
@@ -511,7 +541,7 @@ fun NManagerRoot(
 
                         // Local Collapsible Section
                         DrawerSectionHeader(
-                            title = "Local",
+                            title = activeStrings.localSection,
                             expanded = localExpanded,
                             onClick = { localExpanded = !localExpanded }
                         )
@@ -519,33 +549,33 @@ fun NManagerRoot(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 DrawerStorageItem(
                                     icon = Icons.Default.PhoneAndroid,
-                                    title = "Root Directory",
+                                    title = activeStrings.rootDirectory,
                                     stats = rootStats,
                                     testTagName = "drawer_root_directory",
                                     onClick = { closeDrawerAndRun { viewModel.navigateToRootDirectory() } }
                                 )
                                 DrawerStorageItem(
                                     icon = Icons.Default.SdStorage,
-                                    title = "Storage Directory",
+                                    title = activeStrings.storageDirectory,
                                     stats = extStats,
                                     testTagName = "drawer_internal_storage",
                                     onClick = { closeDrawerAndRun { viewModel.navigateToInternalStorage() } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Home,
-                                    label = "Home",
+                                    label = activeStrings.homeLabel,
                                     testTagName = "drawer_home",
                                     onClick = { closeDrawerAndRun { viewModel.navigateToHomeDirectory() } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Download,
-                                    label = "Downloads",
+                                    label = activeStrings.downloadsLabel,
                                     testTagName = "drawer_downloads",
                                     onClick = { closeDrawerAndRun { viewModel.navigateToDownloads() } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Folder,
-                                    label = "N Manager Folder",
+                                    label = activeStrings.nManagerFolder,
                                     testTagName = "drawer_nmanager_folder",
                                     onClick = { closeDrawerAndRun { viewModel.navigateToNManagerFolder() } }
                                 )
@@ -556,7 +586,7 @@ fun NManagerRoot(
 
                         // Tools Collapsible Section (all free local engineering tools; zero VIP/login)
                         DrawerSectionHeader(
-                            title = "Tools",
+                            title = activeStrings.tools,
                             expanded = toolsExpanded,
                             onClick = { toolsExpanded = !toolsExpanded }
                         )
@@ -564,32 +594,32 @@ fun NManagerRoot(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 DrawerToolRow(
                                     icon = Icons.Default.CleaningServices,
-                                    label = "N Cleaner",
+                                    label = activeStrings.nCleaner,
                                     testTagName = "drawer_n_cleaner",
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NCleaner) } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Security,
-                                    label = "N Threat Scanner",
+                                    label = activeStrings.nThreatScanner,
                                     testTagName = "drawer_n_scanner",
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NThreatScanner()) } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Shield,
-                                    label = "N Protection",
+                                    label = activeStrings.nProtection,
                                     testTagName = "drawer_n_protection",
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.AppProtectionStudio(ProtectionMode.N_ENCRYPTION)) } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.SportsEsports,
-                                    label = "N Games (10 Offline)",
+                                    label = activeStrings.nGames,
                                     testTagName = "drawer_n_games",
                                     showVipBadge = !vipIsActive,
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NGamesHub) } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.MusicNote,
-                                    label = "N Music",
+                                    label = activeStrings.nMusic,
                                     testTagName = "drawer_n_music",
                                     showVipBadge = !vipIsActive,
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NMusicSettings) } }
@@ -600,7 +630,7 @@ fun NManagerRoot(
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Delete,
-                                    label = "Recycle Bin",
+                                    label = activeStrings.recycleBin,
                                     testTagName = "drawer_recycle_bin",
                                     onClick = {
                                         closeDrawerAndRun {
@@ -612,7 +642,7 @@ fun NManagerRoot(
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Bookmark,
-                                    label = "Bookmarks",
+                                    label = activeStrings.bookmarks,
                                     testTagName = "drawer_bookmarks",
                                     onClick = {
                                         closeDrawerAndRun {
@@ -624,31 +654,31 @@ fun NManagerRoot(
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Dns,
-                                    label = "Remote Manager",
+                                    label = activeStrings.remoteManager,
                                     testTagName = "drawer_remote_manager",
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NetworkBrowser) } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Layers,
-                                    label = "Installed Apps",
+                                    label = activeStrings.installedApps,
                                     testTagName = "drawer_installed_apps",
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.InstalledApps) } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Description,
-                                    label = "Text Editor",
+                                    label = activeStrings.textEditor,
                                     testTagName = "drawer_text_editor",
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.TextEditor()) } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Terminal,
-                                    label = "Terminal Simulator",
+                                    label = activeStrings.terminalSimulator,
                                     testTagName = "drawer_terminal",
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.LocalTerminal) } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.History,
-                                    label = "Recent Files",
+                                    label = activeStrings.recentFiles,
                                     testTagName = "drawer_recent_files",
                                     onClick = {
                                         closeDrawerAndRun {
@@ -660,7 +690,7 @@ fun NManagerRoot(
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Archive,
-                                    label = "Archives",
+                                    label = activeStrings.archives,
                                     testTagName = "drawer_archives",
                                     onClick = {
                                         closeDrawerAndRun {
@@ -671,7 +701,7 @@ fun NManagerRoot(
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Memory,
-                                    label = "HEX Editor",
+                                    label = activeStrings.hexEditor,
                                     testTagName = "drawer_hex_editor",
                                     onClick = {
                                         closeDrawerAndRun {
@@ -682,7 +712,7 @@ fun NManagerRoot(
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.TableChart,
-                                    label = "SQLite Editor",
+                                    label = activeStrings.sqliteEditor,
                                     testTagName = "drawer_sqlite_editor",
                                     onClick = {
                                         closeDrawerAndRun {
@@ -693,20 +723,26 @@ fun NManagerRoot(
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Code,
-                                    label = "APK Workspaces",
+                                    label = activeStrings.apkWorkspaces,
                                     testTagName = "drawer_apk_workspaces",
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.ApkProjects()) } }
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Build,
-                                    label = "N APK Editor",
+                                    label = activeStrings.toolNApkEditor,
                                     testTagName = "drawer_n_apk_editor",
                                     showVipBadge = !vipIsActive,
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.NApkEditor()) } }
                                 )
                                 DrawerToolRow(
+                                    icon = Icons.Default.Code,
+                                    label = activeStrings.autoSmaliPatcher,
+                                    testTagName = "drawer_auto_smali_patcher",
+                                    onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.AutoSmaliPatcher()) } }
+                                )
+                                DrawerToolRow(
                                     icon = Icons.AutoMirrored.Filled.Label,
-                                    label = "Modding Keywords",
+                                    label = activeStrings.moddingKeywords,
                                     testTagName = "drawer_modding_keywords",
                                     onClick = { closeDrawerAndRun { viewModel.openViewer(ActiveViewer.ModdingKeywords) } }
                                 )
@@ -718,7 +754,7 @@ fun NManagerRoot(
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.MoreHoriz,
-                                    label = "More Tools",
+                                    label = activeStrings.tools,
                                     testTagName = "drawer_apk_tools",
                                     onClick = {
                                         closeDrawerAndRun {
@@ -733,7 +769,7 @@ fun NManagerRoot(
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Settings,
-                                    label = "Settings",
+                                    label = activeStrings.settings,
                                     testTagName = "drawer_settings",
                                     onClick = {
                                         closeDrawerAndRun {
@@ -744,7 +780,7 @@ fun NManagerRoot(
                                 )
                                 DrawerToolRow(
                                     icon = Icons.Default.Info,
-                                    label = "About N Manager",
+                                    label = activeStrings.aboutLabel,
                                     testTagName = "drawer_about",
                                     onClick = { closeDrawerAndRun { showAboutDialog = true } }
                                 )
@@ -783,13 +819,18 @@ fun NManagerRoot(
                                         val pathText = currentPaneState.currentPath
                                         if (pathText.endsWith("/")) pathText else "$pathText/"
                                     } else {
-                                        topSection.label
+                                        when (topSection) {
+                                            TopSection.FILES -> activeStrings.files
+                                            TopSection.TOOLS -> activeStrings.tools
+                                            TopSection.WORKSPACE -> activeStrings.workspace
+                                            TopSection.SETTINGS -> activeStrings.settings
+                                        }
                                     }
                                     val subLine = if (topSection == TopSection.FILES) {
-                                        val diskPart = if (storageSummary.isNotBlank()) "  Disk: $storageSummary" else ""
-                                        "Folders: ${currentPaneState.folderCount}  Files: ${currentPaneState.fileCount}$diskPart"
+                                        val diskPart = if (storageSummary.isNotBlank()) "  ${activeStrings.diskLabel}: $storageSummary" else ""
+                                        "${activeStrings.foldersCountLabel}: ${currentPaneState.folderCount}  ${activeStrings.filesCountLabel}: ${currentPaneState.fileCount}$diskPart"
                                     } else {
-                                        "Niamo Engineering Toolkit"
+                                        activeStrings.toolkitSubtitle
                                     }
                                     Text(
                                         text = primaryTitle,
@@ -818,7 +859,7 @@ fun NManagerRoot(
                                     },
                                     modifier = Modifier.testTag("toolbar_search_btn")
                                 ) {
-                                    Icon(Icons.Default.Search, contentDescription = "Search current directory")
+                                    Icon(Icons.Default.Search, contentDescription = activeStrings.search)
                                 }
 
                                 Box {
@@ -826,14 +867,14 @@ fun NManagerRoot(
                                         onClick = { showMoreMenu = true },
                                         modifier = Modifier.testTag("toolbar_more_btn")
                                     ) {
-                                        Icon(Icons.Default.MoreVert, contentDescription = "More options")
+                                        Icon(Icons.Default.MoreVert, contentDescription = activeStrings.moreOptions)
                                     }
                                     DropdownMenu(
                                         expanded = showMoreMenu,
                                         onDismissRequest = { showMoreMenu = false }
                                     ) {
                                         DropdownMenuItem(
-                                            text = { Text("Dual Pane (${if (settings.dualPaneEnabled) "On" else "Off"})") },
+                                            text = { Text("${activeStrings.dualPane} (${if (settings.dualPaneEnabled) activeStrings.onLabel else activeStrings.offLabel})") },
                                             trailingIcon = {
                                                 Switch(
                                                     checked = settings.dualPaneEnabled,
@@ -848,7 +889,7 @@ fun NManagerRoot(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text(if (settings.gridViewEnabled) "List View" else "Grid View") },
+                                            text = { Text(if (settings.gridViewEnabled) activeStrings.listView else activeStrings.gridView) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 scope.launch {
@@ -857,7 +898,7 @@ fun NManagerRoot(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Show Hidden Files (${if (settings.showHiddenFiles) "On" else "Off"})") },
+                                            text = { Text("${activeStrings.hiddenFiles} (${if (settings.showHiddenFiles) activeStrings.onLabel else activeStrings.offLabel})") },
                                             onClick = {
                                                 showMoreMenu = false
                                                 scope.launch {
@@ -867,7 +908,7 @@ fun NManagerRoot(
                                         )
                                         HorizontalDivider()
                                         DropdownMenuItem(
-                                            text = { Text("Bookmarks") },
+                                            text = { Text(activeStrings.bookmarks) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 viewModel.selectTopSection(TopSection.FILES)
@@ -875,7 +916,7 @@ fun NManagerRoot(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Recent Files") },
+                                            text = { Text(activeStrings.recentFiles) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 viewModel.selectTopSection(TopSection.FILES)
@@ -883,7 +924,7 @@ fun NManagerRoot(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Storage Analyzer") },
+                                            text = { Text(activeStrings.storageAnalyzer) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 viewModel.selectTopSection(TopSection.FILES)
@@ -891,35 +932,35 @@ fun NManagerRoot(
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Installed Apps") },
+                                            text = { Text(activeStrings.installedApps) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 viewModel.openViewer(ActiveViewer.InstalledApps)
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("APK Workspaces") },
+                                            text = { Text(activeStrings.apkWorkspaces) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 viewModel.openViewer(ActiveViewer.ApkProjects())
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Tools Hub") },
+                                            text = { Text(activeStrings.toolsHub) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 viewModel.selectTopSection(TopSection.TOOLS)
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Settings") },
+                                            text = { Text(activeStrings.settings) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 viewModel.selectTopSection(TopSection.SETTINGS)
                                             }
                                         )
                                         DropdownMenuItem(
-                                            text = { Text("Refresh Active Pane") },
+                                            text = { Text(activeStrings.refreshActivePane) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 viewModel.refreshPane(activePane)
@@ -927,7 +968,7 @@ fun NManagerRoot(
                                         )
                                         HorizontalDivider()
                                         DropdownMenuItem(
-                                            text = { Text("About N Manager") },
+                                            text = { Text(activeStrings.aboutLabel) },
                                             onClick = {
                                                 showMoreMenu = false
                                                 showAboutDialog = true
@@ -991,7 +1032,7 @@ fun NManagerRoot(
                                     onClick = { viewModel.retryStorageInit() },
                                     modifier = Modifier.testTag("storage_error_retry_btn")
                                 ) {
-                                    Text("Retry", color = MaterialTheme.colorScheme.error)
+                                    Text(activeStrings.retry, color = MaterialTheme.colorScheme.error)
                                 }
                                 TextButton(
                                     onClick = {
@@ -1000,7 +1041,7 @@ fun NManagerRoot(
                                     },
                                     modifier = Modifier.testTag("storage_error_settings_btn")
                                 ) {
-                                    Text("Settings")
+                                    Text(activeStrings.settings)
                                 }
                             }
                         }
@@ -1123,7 +1164,19 @@ fun NManagerRoot(
                             )
                             is ActiveViewer.PerformanceDiagnostics -> PerformanceDiagnosticsScreen(
                                 onBack = { viewModel.closeViewer() },
-                                onOpenShowFps = { viewModel.openViewer(ActiveViewer.ShowFps) }
+                                onOpenShowFps = { viewModel.openViewer(ActiveViewer.ShowFps) },
+                                activeMode = activePerfMode,
+                                autoOptimizeEnabled = settings.autoOptimizeEnabled,
+                                onSelectMode = { mode ->
+                                    scope.launch {
+                                        viewModel.settingsRepo.update { it.copy(performanceMode = mode.id) }
+                                    }
+                                },
+                                onToggleAutoOptimize = { enabled ->
+                                    scope.launch {
+                                        viewModel.settingsRepo.update { it.copy(autoOptimizeEnabled = enabled) }
+                                    }
+                                }
                             )
                             is ActiveViewer.NBuilder -> NBuilderScreen(
                                 onBack = { viewModel.closeViewer() },
@@ -1161,6 +1214,14 @@ fun NManagerRoot(
                             }
                             is ActiveViewer.PurchaseVip -> PurchaseVipScreen(
                                 onBack = { viewModel.closeViewer() },
+                                onMessage = { viewModel.showToast(it) }
+                            )
+                            is ActiveViewer.AutoSmaliPatcher -> NAutoSmaliPatcherScreen(
+                                initialApkFile = viewer.initialApkFile,
+                                onBack = { viewModel.closeViewer() },
+                                onOpenApkWorkspace = { outApk ->
+                                    viewModel.openViewer(ActiveViewer.ApkActionWorkspace(outApk))
+                                },
                                 onMessage = { viewModel.showToast(it) }
                             )
                         }

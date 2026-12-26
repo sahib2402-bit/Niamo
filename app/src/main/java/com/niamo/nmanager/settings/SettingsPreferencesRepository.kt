@@ -219,6 +219,8 @@ data class NManagerSettings(
     val favoriteModdingKeywordsJson: String = "[]",
     val recentModdingKeywordsJson: String = "[]",
     // Performance, Tools Hub & DEX Viewer Display Mode
+    val performanceMode: String = "NORMAL",
+    val autoOptimizeEnabled: Boolean = true,
     val reduceAnimations: Boolean = false,
     val favoriteToolsCsv: String = "",
     val dexProtectedDisplayMode: Boolean = false,
@@ -316,6 +318,8 @@ class SettingsPreferencesRepository(private val context: Context) {
         val CUSTOM_MODDING_KEYWORDS = stringPreferencesKey("custom_modding_keywords_json")
         val FAVORITE_MODDING_KEYWORDS = stringPreferencesKey("favorite_modding_keywords_json")
         val RECENT_MODDING_KEYWORDS = stringPreferencesKey("recent_modding_keywords_json")
+        val PERFORMANCE_MODE = stringPreferencesKey("performance_mode")
+        val AUTO_OPTIMIZE_ENABLED = booleanPreferencesKey("auto_optimize_enabled")
         val REDUCE_ANIMATIONS = booleanPreferencesKey("reduce_animations")
         val FAVORITE_TOOLS_CSV = stringPreferencesKey("favorite_tools_csv")
         val DEX_PROTECTED_DISPLAY = booleanPreferencesKey("dex_protected_display_mode")
@@ -412,6 +416,8 @@ class SettingsPreferencesRepository(private val context: Context) {
             customModdingKeywordsJson = prefs[Keys.CUSTOM_MODDING_KEYWORDS] ?: default.customModdingKeywordsJson,
             favoriteModdingKeywordsJson = prefs[Keys.FAVORITE_MODDING_KEYWORDS] ?: default.favoriteModdingKeywordsJson,
             recentModdingKeywordsJson = prefs[Keys.RECENT_MODDING_KEYWORDS] ?: default.recentModdingKeywordsJson,
+            performanceMode = prefs[Keys.PERFORMANCE_MODE] ?: default.performanceMode,
+            autoOptimizeEnabled = prefs[Keys.AUTO_OPTIMIZE_ENABLED] ?: default.autoOptimizeEnabled,
             reduceAnimations = prefs[Keys.REDUCE_ANIMATIONS] ?: default.reduceAnimations,
             favoriteToolsCsv = prefs[Keys.FAVORITE_TOOLS_CSV] ?: default.favoriteToolsCsv,
             dexProtectedDisplayMode = prefs[Keys.DEX_PROTECTED_DISPLAY] ?: default.dexProtectedDisplayMode,
@@ -511,6 +517,8 @@ class SettingsPreferencesRepository(private val context: Context) {
             prefs[Keys.CUSTOM_MODDING_KEYWORDS] = next.customModdingKeywordsJson
             prefs[Keys.FAVORITE_MODDING_KEYWORDS] = next.favoriteModdingKeywordsJson
             prefs[Keys.RECENT_MODDING_KEYWORDS] = next.recentModdingKeywordsJson
+            prefs[Keys.PERFORMANCE_MODE] = next.performanceMode
+            prefs[Keys.AUTO_OPTIMIZE_ENABLED] = next.autoOptimizeEnabled
             prefs[Keys.REDUCE_ANIMATIONS] = next.reduceAnimations
             prefs[Keys.FAVORITE_TOOLS_CSV] = next.favoriteToolsCsv
             prefs[Keys.DEX_PROTECTED_DISPLAY] = next.dexProtectedDisplayMode
